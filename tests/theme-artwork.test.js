@@ -58,3 +58,19 @@ test('DM banner switches between local combat and scene art, falls back and clea
   assert.match(css, /--art-frame-size: 17px/);
   assert.match(css, /@media \(max-width: 1000px\)/);
 });
+
+
+test('foreground corner art fades at panel edges without obscuring interior labels', () => {
+  const frame = css.match(/\.main-shell :is\(\.panel,\.event-sound-card,\.current-turn-action-group,\.current-turn-stat\)::after\s*\{([^}]*)\}/s);
+  assert.ok(frame, 'shared four-theme frame rule exists');
+  const rule = frame[1];
+  for (const direction of ['right', 'left', 'bottom', 'top']) {
+    assert.ok(rule.includes(`linear-gradient(to ${direction}, #000 2px, transparent var(--art-frame-safe-edge))`));
+  }
+  assert.match(rule, /mask-image:/);
+  assert.match(rule, /mask-composite: add/);
+  assert.match(rule, /pointer-events: none/);
+  assert.match(css, /--art-frame-safe-edge: 8px/);
+  assert.match(css, /--art-frame-size: 17px;\s*--art-frame-safe-edge: 5px/);
+  assert.match(css, /--art-frame-size: 32px;\s*--art-frame-safe-edge: 6px/);
+});

@@ -250,10 +250,13 @@ body.dm-body:is(.theme-fantasy,.theme-emerald) .workspace-nav .nav-button.active
 
 /* Foreground ornament frame: child headers/rows cannot hide the corners.
    Absolute decoration has no layout footprint and cannot intercept input.
-   Smaller internal boxes use a compact version; no Player Display selectors. */
+   Fade the frame into a narrow edge band so the foreground cannot obscure
+   labels or controls. Smaller internal boxes use a tighter band; no Player
+   Display selectors. */
 body.dm-body:is(.theme-original,.theme-scifi,.theme-fantasy,.theme-emerald) .main-shell :is(.panel,.event-sound-card,.current-turn-action-group,.current-turn-stat) {
   position: relative;
   --art-frame-size: 28px;
+  --art-frame-safe-edge: 8px;
 }
 body.dm-body:is(.theme-fantasy,.theme-emerald) .main-shell :is(.panel,.event-sound-card) {
   --art-frame-size: 44px;
@@ -263,6 +266,7 @@ body.dm-body:is(.theme-fantasy,.theme-emerald) #encounterSection .run-command-st
 }
 body.dm-body:is(.theme-original,.theme-scifi,.theme-fantasy,.theme-emerald) .main-shell :is(.current-turn-action-group,.current-turn-stat) {
   --art-frame-size: 17px;
+  --art-frame-safe-edge: 5px;
 }
 body.dm-body:is(.theme-original,.theme-scifi,.theme-fantasy,.theme-emerald) .main-shell :is(.panel,.event-sound-card,.current-turn-action-group,.current-turn-stat)::after {
   content: "";
@@ -275,14 +279,26 @@ body.dm-body:is(.theme-original,.theme-scifi,.theme-fantasy,.theme-emerald) .mai
   background-size: var(--art-frame-size) var(--art-frame-size), var(--art-frame-size) var(--art-frame-size), var(--art-frame-size) var(--art-frame-size), var(--art-frame-size) var(--art-frame-size);
   background-position: top left, top right, bottom left, bottom right;
   background-repeat: no-repeat;
+  /* The four mask layers form an edge-only frame. Keep the outer 2px solid,
+     then fade out entirely before reaching the panel content. The art keeps
+     its existing scale along the edges without painting over the interior. */
+  mask-image:
+    linear-gradient(to right, #000 2px, transparent var(--art-frame-safe-edge)),
+    linear-gradient(to left, #000 2px, transparent var(--art-frame-safe-edge)),
+    linear-gradient(to bottom, #000 2px, transparent var(--art-frame-safe-edge)),
+    linear-gradient(to top, #000 2px, transparent var(--art-frame-safe-edge));
+  mask-composite: add;
+  mask-repeat: no-repeat;
 }
 @media (max-width: 1000px) {
+  body.dm-body:is(.theme-original,.theme-scifi,.theme-fantasy,.theme-emerald) .main-shell :is(.panel,.event-sound-card) { --art-frame-safe-edge: 6px; }
   body.dm-body:is(.theme-fantasy,.theme-emerald) .main-shell :is(.panel,.event-sound-card) { --art-frame-size: 32px; }
   body.dm-body:is(.theme-fantasy,.theme-emerald) #encounterSection .run-command-strip { --art-frame-size: 36px; }
 }
 /* Keep the larger ornaments away from compact labels and action buttons. */
 body.dm-body:is(.theme-fantasy,.theme-emerald) #encounterSection .encounter-rail-panel {
   --art-frame-size: 32px;
+  --art-frame-safe-edge: 6px;
   padding-inline: 13px;
 }
 body.dm-body:is(.theme-fantasy,.theme-emerald) #encounterSection :is(.encounter-roster-toolbar,.tactical-panel-heading,.current-turn-controls) {

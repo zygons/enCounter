@@ -320,48 +320,62 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
             normalized = "/" + normalized
         return normalized
 
+    def _local_authorities(self) -> set[str]:
+        # Validate the complete authority against the actual listener, not just
+        # the hostname prefix (also works with ephemeral test ports).
+        port = self.server.server_address[1]
+        authorities = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if port == 80:
+            authorities.update({"127.0.0.1", "localhost"})
+        return authorities
+
     def _is_local_host(self) -> bool:
-        host = self.headers.get("Host", "").strip().lower()
-        if not host:
-            return False
-        if host.startswith("["):
-            hostname = host.split("]", 1)[0].lstrip("[")
-        else:
-            hostname = host.split(":", 1)[0]
-        return hostname in {"127.0.0.1", "localhost"}
+        hosts = self.headers.get_all("Host", [])
+        return len(hosts) == 1 and hosts[0].strip().lower() in self._local_authorities()
 
     def _origin_is_local(self) -> bool:
-        origin = self.headers.get("Origin")
-        if not origin:
-            # Same-origin requests made by some clients omit Origin.
+        origins = self.headers.get_all("Origin", [])
+        if not origins:
+            # Browser same-origin GETs and local CLI clients may omit Origin.
             return True
-        try:
-            parsed = urllib.parse.urlparse(origin)
-            return (
-                parsed.scheme == "http"
-                and parsed.hostname in {"127.0.0.1", "localhost"}
-                and parsed.port == PORT
-            )
-        except ValueError:
+        if len(origins) != 1:
             return False
+        # A serialized Origin is exactly scheme + authority, never a URL with
+        # userinfo, paths, query strings, fragments or an empty value.
+        host = self.headers.get("Host", "").strip().lower()
+        allowed = {f"http://{host}"}
+        if self.server.server_address[1] == 80:
+            allowed.add(f"http://{host.removesuffix(':80')}")
+            if not host.endswith(":80"):
+                allowed.add(f"http://{host}:80")
+        return origins[0].strip().lower() in allowed
 
     def _is_allowed_static_path(self, path: str) -> bool:
-        if path in PUBLIC_ROOT_FILES:
-            return True
-
-        if path.startswith("/programs/app/"):
-            return not path.endswith("/") and Path(path).suffix.lower() in APP_FILE_EXTENSIONS
-
-        if path.startswith("/docs/"):
-            return not path.endswith("/") and Path(path).suffix.lower() in DOC_FILE_EXTENSIONS
-
-        if path.startswith("/assets/"):
-            parts = Path(path).parts
-            if any(part.startswith(".") for part in parts):
-                return False
-            return not path.endswith("/") and Path(path).suffix.lower() in PUBLIC_ASSET_EXTENSIONS
-
-        return False
+        # Allow only the existing public file types and URL namespaces.
+        parts = path.lstrip("/").split("/")
+        if any(not part or part.startswith(".") or ":" in part or "\\" in part
+               or any(ord(char) < 32 for char in part) for part in parts):
+            return False
+        suffix = Path(path).suffix.lower()
+        allowed = (
+            path in PUBLIC_ROOT_FILES
+            or (path.startswith("/programs/app/") and suffix in APP_FILE_EXTENSIONS)
+            or (path.startswith("/docs/") and suffix in DOC_FILE_EXTENSIONS)
+            or (path.startswith("/assets/") and suffix in PUBLIC_ASSET_EXTENSIONS)
+        )
+        if not allowed:
+            return False
+        try:
+            # Validate the same filesystem path the HTTP handler will open.
+            # Reject directories and aliases (including links/junctions) that
+            # could resolve an apparently public URL to a private file.
+            root = ROOT.resolve(strict=True)
+            expected = root.joinpath(*parts)
+            translated = Path(self.translate_path(self.path))
+            resolved = translated.resolve(strict=True)
+            return resolved == expected and resolved.is_file()
+        except (OSError, ValueError, RuntimeError):
+            return False
 
     def _read_content_length(self, maximum: int) -> int | None:
         value = self.headers.get("Content-Length")
@@ -376,10 +390,17 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
         return length
 
     def _reject_nonlocal_request(self) -> bool:
-        if self._is_local_host():
-            return False
-        self.send_text("enCounter only accepts requests addressed to localhost.", 403)
-        return True
+        if not self._is_local_host():
+            self.send_text("enCounter only accepts requests addressed to localhost.", 403)
+            return True
+        # Reject browser cross-origin writes even when Origin is absent. Local
+        # non-browser clients (including the launcher) may omit fetch metadata.
+        if self.command in {"POST", "DELETE"}:
+            sites = self.headers.get_all("Sec-Fetch-Site", [])
+            if sites and (len(sites) != 1 or sites[0].strip().lower() not in {"same-origin", "none"}):
+                self.send_text("Cross-site requests are not allowed.", 403)
+                return True
+        return False
 
     def do_HEAD(self):
         if self._reject_nonlocal_request():
