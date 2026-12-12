@@ -36,10 +36,16 @@ ENC.app = {
     this.toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
   },
 
-  setSaveIndicator(saving) {
+  setSaveIndicator(state) {
     const indicator = document.getElementById("saveIndicator");
-    indicator.textContent = saving ? "● SAVING…" : "✓ SAVED";
-    indicator.classList.toggle("saving", saving);
+    if (!indicator) return;
+    indicator.textContent = {
+      saving: "● SAVING…",
+      saved: "✓ SAVED",
+      failed: "! SAVE FAILED",
+    }[state] || "READY";
+    indicator.classList.toggle("saving", state === "saving");
+    indicator.classList.toggle("failed", state === "failed");
   },
 
   announceDmPresence(includeEncounter = false) {
@@ -253,8 +259,8 @@ ENC.app = {
 
     if (ENC.combat?.encounter) {
       ENC.combat.encounter.playerDisplayMode = next;
-      ENC.db
-        .saveActiveEncounter(ENC.combat.encounter)
+      ENC.combat
+        .trackSave(() => ENC.db.saveActiveEncounter(ENC.combat.encounter))
         .catch((error) => console.warn("Could not persist display mode", error));
     }
 
@@ -1436,7 +1442,7 @@ ENC.app = {
         ENC.DEFAULT_SETTINGS.customProfile,
     );
 
-    await ENC.db.saveActiveEncounter(freshEncounter);
+    await ENC.combat.trackSave(() => ENC.db.saveActiveEncounter(freshEncounter));
   },
 
   async refreshStorageStatus() {
@@ -1559,10 +1565,14 @@ ENC.app = {
     document
       .getElementById("exportEverythingBtn")
       .addEventListener("click", async () => {
-        await this.persistRuntimeTimerCheckpoint();
-        await ENC.backup.exportEverything();
-
-        this.toast("Full backup export created.");
+        try {
+          await this.persistRuntimeTimerCheckpoint();
+          await ENC.backup.exportEverything();
+          this.toast("Full backup export created.");
+        } catch (error) {
+          console.warn("Full backup export failed", error);
+          this.toast(`Full backup export failed: ${error?.message || "Unable to read database."}`);
+        }
       });
 
     document

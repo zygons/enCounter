@@ -447,11 +447,12 @@ ENC.encounterUI = {
     ENC.audio?.stopAll(250);
     await ENC.app?.clearRuntimeTimerCheckpoint?.();
 
-    const loaded = await ENC.db.loadSavedEncounter(id);
-    if (!loaded) {
-      ENC.app.toast("Saved encounter could not be loaded.");
-      return false;
-    }
+    const loaded = await ENC.combat.trackSave(async () => {
+      const result = await ENC.db.loadSavedEncounter(id);
+      if (!result) throw new Error("Saved encounter could not be loaded.");
+      return result;
+    }).catch(() => null);
+    if (!loaded) return false;
 
     ENC.applyEncounterPresentation(loaded);
     ENC.combat.encounter = loaded;

@@ -61,14 +61,35 @@ ENC.db = {
     return this.connection;
   },
 
-  async put(storeName, value) {
+  // A successful request is not a committed transaction. Wait for complete,
+  // and reject on abort even when the request already returned a key.
+  async writeRequest(storeName, schedule, label) {
     const db = await this.open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, "readwrite");
-      const request = tx.objectStore(storeName).put(value);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error || new Error(`Unable to save ${storeName}.`));
+      let result;
+      let failure;
+      tx.oncomplete = () => failure ? reject(failure) : resolve(result);
+      tx.onerror = (event) => {
+        failure ||= event?.target?.error || tx.error || new Error(`${label} failed.`);
+      };
+      tx.onabort = () => reject(failure || tx.error || new Error(`${label} was aborted.`));
+      try {
+        const request = schedule(tx.objectStore(storeName));
+        request.onsuccess = () => { result = request.result; };
+        request.onerror = () => {
+          failure ||= request.error || new Error(`${label} failed.`);
+          // Allow IndexedDB's default request-error handling to abort the transaction.
+        };
+      } catch (error) {
+        failure = error;
+        try { tx.abort(); } catch (_) { reject(error); }
+      }
     });
+  },
+
+  async put(storeName, value) {
+    return this.writeRequest(storeName, (store) => store.put(value), `Save ${storeName}`);
   },
 
   async get(storeName, key) {
@@ -92,23 +113,11 @@ ENC.db = {
   },
 
   async delete(storeName, key) {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, "readwrite");
-      const request = tx.objectStore(storeName).delete(key);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error || new Error(`Unable to delete from ${storeName}.`));
-    });
+    await this.writeRequest(storeName, (store) => store.delete(key), `Delete from ${storeName}`);
   },
 
   async clear(storeName) {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, "readwrite");
-      const request = tx.objectStore(storeName).clear();
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error || new Error(`Unable to clear ${storeName}.`));
-    });
+    await this.writeRequest(storeName, (store) => store.clear(), `Clear ${storeName}`);
   },
 
   async getSettings() {
@@ -332,20 +341,14 @@ ENC.db = {
   },
 
   async addSnapshot(encounter, reason = "autosave", limit = 20) {
-    const db = await this.open();
     const normalizedEncounter = ENC.normalizeEncounter(encounter);
     const safeLimit = Math.min(100, Math.max(1, Math.trunc(ENC.finiteNumber(limit, 20))));
 
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction("snapshots", "readwrite");
-      const request = tx.objectStore("snapshots").add({
-        createdAt: new Date().toISOString(),
-        reason: String(reason || "autosave"),
-        encounter: ENC.deepClone(normalizedEncounter),
-      });
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error || new Error("Unable to save recovery snapshot."));
-    });
+    await this.writeRequest("snapshots", (store) => store.add({
+      createdAt: new Date().toISOString(),
+      reason: String(reason || "autosave"),
+      encounter: ENC.deepClone(normalizedEncounter),
+    }), "Save recovery snapshot");
 
     const snapshots = await this.getAll("snapshots");
     snapshots.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
@@ -356,19 +359,41 @@ ENC.db = {
   },
 
   async exportDatabase(includeSnapshots = false) {
-    const payload = {
-      app: ENC.APP_NAME,
-      appVersion: ENC.APP_VERSION,
-      schemaVersion: ENC.DB_VERSION,
-      exportType: "full",
-      exportedAt: new Date().toISOString(),
-      library: await this.getAll("library"),
-      encounters: await this.getAll("encounters"),
-      settings: await this.getAll("settings"),
-      meta: await this.getAll("meta"),
-    };
-    if (includeSnapshots) payload.snapshots = await this.getAll("snapshots");
-    return payload;
+    // Read all included stores in one transaction. Separate transactions can
+    // observe different revisions if a save or import runs during the export.
+    const db = await this.open();
+    const stores = ["library", "encounters", "settings", "meta"];
+    if (includeSnapshots) stores.push("snapshots");
+
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(stores, "readonly");
+      const payload = {
+        app: ENC.APP_NAME,
+        appVersion: ENC.APP_VERSION,
+        schemaVersion: ENC.DB_VERSION,
+        exportType: "full",
+        exportedAt: new Date().toISOString(),
+      };
+      let failure;
+      tx.oncomplete = () => failure ? reject(failure) : resolve(payload);
+      tx.onerror = (event) => {
+        failure ||= event?.target?.error || tx.error || new Error("Backup export failed.");
+      };
+      tx.onabort = () => reject(failure || tx.error || new Error("Backup export was aborted."));
+      try {
+        // Queue every read synchronously while the transaction is active.
+        for (const name of stores) {
+          const request = tx.objectStore(name).getAll();
+          request.onsuccess = () => { payload[name] = request.result; };
+          request.onerror = () => {
+            failure ||= request.error || new Error(`Unable to export ${name}.`);
+          };
+        }
+      } catch (error) {
+        failure = error;
+        try { tx.abort(); } catch (_) { reject(error); }
+      }
+    });
   },
 
   // Imported data must be validated before normalization can supply defaults or

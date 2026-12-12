@@ -198,6 +198,10 @@ hr {
 .save-indicator.saving {
   color: #f0c66b;
 }
+#encounterSection .tactical-panel-heading .save-indicator.failed {
+  color: #ffb4a8;
+  opacity: 1;
+}
 .header-actions {
   display: flex;
   gap: 7px;
@@ -5020,8 +5024,11 @@ label {
 }
 
 .compendium-preview {
-  position: sticky;
-  top: 86px;
+  /* Keep the preview in the grid's normal flow. The artwork frame also uses
+     relative positioning; a sticky top offset here moves the visible panel
+     outside its reserved space and covers the SRD attribution below. */
+  position: relative;
+  top: auto;
   max-height: calc(100vh - 110px);
   overflow: auto;
 }
@@ -5159,6 +5166,7 @@ label {
 .compendium-attribution {
   margin-top: 10px;
   padding: 0 2px;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1180px) {
@@ -5167,7 +5175,6 @@ label {
   }
 
   .compendium-preview {
-    position: static;
     max-height: none;
   }
 }

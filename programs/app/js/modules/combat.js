@@ -7,6 +7,8 @@
 ENC.combat = {
   encounter: null,
   saveTimer: null,
+  pendingSaveCount: 0,
+  saveBatchFailed: false,
   expandedCombatantIds: new Set(),
   conditionEditorIds: new Set(),
   currentTurnConditionEditorOpen: false,
@@ -98,7 +100,7 @@ ENC.combat = {
     }
 
     if (changed && persist) {
-      await ENC.db.saveActiveEncounter(this.encounter);
+      await this.trackSave(() => ENC.db.saveActiveEncounter(this.encounter));
       if (broadcast) {
         ENC.sync.broadcast("encounter-updated", { encounter: this.encounter });
       }
@@ -160,26 +162,63 @@ ENC.combat = {
     );
   },
 
-  async save(reason = null) {
-    ENC.app?.setSaveIndicator(true);
+  // Track a batch of overlapping saves. Do not show SAVED until every
+  // outstanding save has completed, or hide a failed save with another success.
+  async trackSave(operation) {
+    if (this.pendingSaveCount === 0) this.saveBatchFailed = false;
+    this.pendingSaveCount += 1;
+    ENC.app?.setSaveIndicator?.("saving");
     try {
+      return await operation();
+    } catch (error) {
+      this.saveBatchFailed = true;
+      console.error("Encounter save failed", error);
+      ENC.app?.toast?.(error?.snapshotSaveFailed
+        ? "Encounter saved, but recovery snapshot or cleanup failed."
+        : "Encounter save failed. Changes may not be saved; keep enCounter open and check storage.");
+      throw error;
+    } finally {
+      this.pendingSaveCount -= 1;
+      ENC.app?.setSaveIndicator?.(this.pendingSaveCount > 0
+        ? "saving" : this.saveBatchFailed ? "failed" : "saved");
+    }
+  },
+
+  async save(reason = null) {
+    return this.trackSave(async () => {
       const normalizedEncounter = ENC.normalizeEncounter(this.encounter);
       await ENC.db.saveActiveEncounter(normalizedEncounter);
+      let snapshotError = null;
       if (reason) {
-        await ENC.db.addSnapshot(
-          normalizedEncounter,
-          reason,
-          this.settings().snapshotLimit || 20,
-        );
+        try {
+          await ENC.db.addSnapshot(
+            normalizedEncounter,
+            reason,
+            this.settings().snapshotLimit || 20,
+          );
+        } catch (error) {
+          // The active encounter has committed; do not imply it was rolled back.
+          snapshotError = new Error("Recovery snapshot or cleanup failed.", { cause: error });
+          snapshotError.snapshotSaveFailed = true;
+        }
       }
-      ENC.sync.broadcast("encounter-updated", {
-        encounter: normalizedEncounter,
-      });
-      ENC.backup.scheduleExternalBackup();
-      if (reason) ENC.app?.renderSnapshots?.();
-    } finally {
-      ENC.app?.setSaveIndicator(false);
-    }
+      // These are post-commit side effects, not part of the database save.
+      try {
+        ENC.sync.broadcast("encounter-updated", { encounter: normalizedEncounter });
+      } catch (error) {
+        console.warn("Could not broadcast saved encounter", error);
+      }
+      try {
+        ENC.backup.scheduleExternalBackup();
+      } catch (error) {
+        console.warn("Could not schedule external backup", error);
+      }
+      if (reason) {
+        Promise.resolve().then(() => ENC.app?.renderSnapshots?.()).catch((error) =>
+          console.warn("Could not refresh recovery snapshots", error));
+      }
+      if (snapshotError) throw snapshotError;
+    });
   },
 
   async addLibraryEntry(entry, initiative = 10, hidden = false) {
@@ -2355,7 +2394,7 @@ ENC.combat = {
       broadcast: false,
     });
 
-    await ENC.db.saveActiveEncounter(fresh);
+    await this.trackSave(() => ENC.db.saveActiveEncounter(fresh));
     ENC.sync.broadcast("encounter-updated", { encounter: fresh });
     ENC.backup.scheduleExternalBackup();
 
