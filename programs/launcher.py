@@ -13,6 +13,7 @@ import socket
 import socketserver
 import sys
 import threading
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -81,6 +82,109 @@ PUBLIC_ROOT_FILES = {
 }
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 MAX_BACKUP_BYTES = 50 * 1024 * 1024
+# Keep in sync with ENC.DB_VERSION and browser backup validation in core/db.js.
+BACKUP_SCHEMA_VERSION = 3
+BACKUP_WRITE_LOCK = threading.Lock()
+
+
+def validate_external_backup(raw: bytes) -> dict:
+    """Accept only a structurally restorable full backup, before any disk write."""
+    if not raw or len(raw) > MAX_BACKUP_BYTES:
+        raise ValueError("Backup is empty or too large.")
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON property.")
+            result[key] = value
+        return result
+
+    def reject_constant(_):
+        raise ValueError("Non-finite JSON number.")
+
+    payload = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                         parse_constant=reject_constant)
+    # Ensure it can also be returned by send_json, including Unicode and numbers.
+    json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    if not isinstance(payload, dict) or payload.get("app") != APP_NAME:
+        raise ValueError("Backup does not identify itself as enCounter data.")
+    version = payload.get("schemaVersion")
+    if type(version) not in (int, float) or not 1 <= version <= BACKUP_SCHEMA_VERSION or version != int(version):
+        raise ValueError("Unsupported or invalid backup schema.")
+    if payload.get("exportType", "full") != "full":
+        raise ValueError("External backup must be a full backup.")
+
+    def nonempty(value):
+        return isinstance(value, str) and bool(value.strip())
+
+    def records(entries, label, key=None, validator=None):
+        if not isinstance(entries, list):
+            raise ValueError(f"Invalid collection: {label}.")
+        seen = set()
+        for index, record in enumerate(entries):
+            location = f"{label}[{index}]"
+            if not isinstance(record, dict):
+                raise ValueError(f"Invalid record: {location}.")
+            if key is not None:
+                identity = record.get(key)
+                if not nonempty(identity) or identity in seen:
+                    raise ValueError(f"Invalid or duplicate {key}: {location}.")
+                seen.add(identity)
+            if validator:
+                validator(record, location)
+
+    def library_record(record, location):
+        if not nonempty(record.get("name")):
+            raise ValueError(f"Invalid name: {location}.")
+        if "type" in record and record["type"] not in ("player", "npc", "enemy", "creature"):
+            raise ValueError(f"Invalid character type: {location}.")
+        for field in ("abilities", "resources"):
+            if field in record and (not isinstance(record[field], list) or
+                                    not all(isinstance(item, dict) for item in record[field])):
+                raise ValueError(f"Invalid {field}: {location}.")
+        if "tags" in record and not isinstance(record["tags"], list):
+            raise ValueError(f"Invalid tags: {location}.")
+        if "stats" in record and not isinstance(record["stats"], dict):
+            raise ValueError(f"Invalid stats: {location}.")
+
+    def encounter_record(record, location):
+        if (not isinstance(record, dict) or not nonempty(record.get("id")) or
+            not nonempty(record.get("name")) or record.get("kind") not in ("active", "preset", "saved") or
+            (record["id"] == "active") != (record["kind"] == "active")):
+            raise ValueError(f"Invalid encounter identity: {location}.")
+        records(record.get("combatants"), f"{location}.combatants", "id", library_record)
+
+    def settings_record(record, location):
+        if record.get("key") != "app-settings":
+            raise ValueError(f"Invalid settings key: {location}.")
+
+    records(payload.get("library"), "library", "id", library_record)
+    records(payload.get("encounters"), "encounters", "id", encounter_record)
+    records(payload.get("settings"), "settings", "key", settings_record)
+    records(payload.get("meta"), "meta", "key")
+    if "snapshots" in payload:
+        records(payload["snapshots"], "snapshots", validator=lambda record, location:
+                encounter_record(record.get("encounter"), f"{location}.encounter"))
+    return payload
+
+
+def atomic_backup_write(path: Path, raw: bytes) -> None:
+    """Close and flush a unique same-directory file before replacing the target."""
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".backup-", suffix=".tmp", delete=False) as handle:
+            temp = Path(handle.name)
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    finally:
+        if temp is not None:
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError as exc:
+                console_print(f"Could not remove temporary backup file: {exc}")
 
 def console_print(*args, **kwargs):
     """Print only when a console is attached; stay silent under pythonw.exe."""
@@ -586,9 +690,11 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
                 return self.send_text("No external backup exists yet.", 404)
 
             try:
-                payload = json.loads(backup_path.read_text(encoding="utf-8"))
+                with BACKUP_WRITE_LOCK:
+                    with backup_path.open("rb") as handle:
+                        payload = validate_external_backup(handle.read(MAX_BACKUP_BYTES + 1))
                 return self.send_json(payload)
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, ValueError, RecursionError, OverflowError) as exc:
                 console_print(f"Could not read latest backup: {exc}")
                 return self.send_text("The latest backup could not be read.", 500)
 
@@ -691,56 +797,47 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
 
             raw = self.rfile.read(content_length)
             try:
-                payload = json.loads(raw.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                return self.send_text("Backup was not valid JSON.", 400)
+                if len(raw) != content_length:
+                    raise ValueError("Incomplete backup request.")
+                validate_external_backup(raw)
+            except (ValueError, RecursionError, OverflowError):
+                return self.send_text("Invalid or unsupported enCounter backup.", 400)
 
-            if not isinstance(payload, dict) or payload.get("app") != APP_NAME:
-                return self.send_text("Backup does not identify itself as enCounter data.", 400)
-
-            BACKUP_DIR.mkdir(parents=True, exist_ok=True)
             latest = BACKUP_DIR / "backup-latest.json"
-            temp = BACKUP_DIR / "backup-latest.tmp"
-
-            try:
-                temp.write_text(
-                    json.dumps(payload, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
-                os.replace(temp, latest)
-            except OSError as exc:
-                console_print(f"Could not write latest backup: {exc}")
-                temp.unlink(missing_ok=True)
-                return self.send_text("The external backup could not be written.", 500)
-
-            marker = BACKUP_DIR / ".last-hourly"
-            create_hourly = True
-            if marker.exists():
+            # Serialise latest and history writes so simultaneous requests do
+            # not race over temporary files or rotate each other's snapshots.
+            with BACKUP_WRITE_LOCK:
                 try:
-                    last = float(marker.read_text(encoding="utf-8"))
-                    create_hourly = time.time() - last >= 3600
-                except (OSError, ValueError):
-                    create_hourly = True
-
-            if create_hourly:
-                try:
-                    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
-                    snapshot = BACKUP_DIR / f"backup-{stamp}.json"
-                    snapshot.write_text(
-                        json.dumps(payload, ensure_ascii=False, indent=2),
-                        encoding="utf-8",
-                    )
-                    marker.write_text(str(time.time()), encoding="utf-8")
-                    snapshots = sorted(
-                        BACKUP_DIR.glob("backup-20*.json"),
-                        key=lambda item: item.stat().st_mtime,
-                    )
-                    while len(snapshots) > 20:
-                        snapshots.pop(0).unlink(missing_ok=True)
+                    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+                    atomic_backup_write(latest, raw)
                 except OSError as exc:
-                    # The latest backup already succeeded, so do not fail the request
-                    # solely because hourly history rotation failed.
-                    console_print(f"Could not update hourly backup history: {exc}")
+                    console_print(f"Could not write latest backup: {exc}")
+                    return self.send_text("The external backup could not be written.", 500)
+
+                marker = BACKUP_DIR / ".last-hourly"
+                create_hourly = True
+                if marker.exists():
+                    try:
+                        last = float(marker.read_text(encoding="utf-8"))
+                        create_hourly = time.time() - last >= 3600
+                    except (OSError, ValueError):
+                        create_hourly = True
+
+                if create_hourly:
+                    try:
+                        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
+                        snapshot = BACKUP_DIR / f"backup-{stamp}.json"
+                        atomic_backup_write(snapshot, raw)
+                        atomic_backup_write(marker, str(time.time()).encode("utf-8"))
+                        snapshots = sorted(
+                            BACKUP_DIR.glob("backup-20*.json"),
+                            key=lambda item: item.stat().st_mtime,
+                        )
+                        while len(snapshots) > 20:
+                            snapshots.pop(0).unlink(missing_ok=True)
+                    except OSError as exc:
+                        # Latest already succeeded; history is best effort.
+                        console_print(f"Could not update hourly backup history: {exc}")
 
             return self.send_json({"ok": True, "path": str(latest.relative_to(ROOT))})
 

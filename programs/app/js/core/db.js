@@ -371,80 +371,161 @@ ENC.db = {
     return payload;
   },
 
-  validateBackupPayload(payload) {
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+  // Imported data must be validated before normalization can supply defaults or
+  // a replacement transaction can clear any existing records.
+  isBackupRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  },
+
+  validateBackupHeader(payload, expectedType) {
+    if (!this.isBackupRecord(payload)) {
       throw new Error("This is not a valid enCounter backup.");
     }
     if (payload.app !== ENC.APP_NAME) {
       throw new Error("This backup was not created by enCounter.");
     }
-
-    const schemaVersion = Number(payload.schemaVersion);
-    if (Number.isFinite(schemaVersion) && schemaVersion > ENC.DB_VERSION) {
-      throw new Error(
-        `This backup uses database schema ${schemaVersion}, but this enCounter build supports schema ${ENC.DB_VERSION}. Update enCounter before importing it.`,
-      );
+    const version = payload.schemaVersion;
+    if (!Number.isInteger(version) || version < 1 || version > ENC.DB_VERSION) {
+      throw new Error(`Unsupported or invalid backup schema. This build supports schemas 1–${ENC.DB_VERSION}.`);
     }
-
-    for (const key of ["library", "encounters", "settings", "meta", "snapshots"]) {
-      if (payload[key] !== undefined && !Array.isArray(payload[key])) {
-        throw new Error(`Backup field “${key}” is invalid.`);
-      }
-    }
-
-    if (!Array.isArray(payload.library)) {
-      throw new Error("This backup does not contain a valid Library collection.");
+    // Older full exports may lack an exportType; an explicit type must match.
+    if (payload.exportType !== expectedType &&
+        !(expectedType === "full" && payload.exportType === undefined)) {
+      throw new Error(`This is not a valid ${expectedType} backup.`);
     }
   },
 
-  async importLibrary(entries, replace = true) {
-    if (!Array.isArray(entries)) throw new Error("Library import data is invalid.");
-    const normalizedEntries = entries.map((entry) => ENC.normalizeLibraryEntry(entry));
-    const db = await this.open();
+  validateBackupRecords(entries, label, key, validateRecord) {
+    if (!Array.isArray(entries)) throw new Error(`Backup field “${label}” must be an array.`);
+    const seen = new Set();
+    for (const [index, record] of entries.entries()) {
+      const location = `${label}[${index}]`;
+      if (!this.isBackupRecord(record)) throw new Error(`Invalid backup record: ${location}.`);
+      if (key) {
+        const id = record[key];
+        if (typeof id !== "string" || !id.trim()) throw new Error(`Missing or invalid ${key}: ${location}.`);
+        if (seen.has(id)) throw new Error(`Duplicate ${key} in ${label}: ${id}.`);
+        seen.add(id);
+      }
+      validateRecord?.(record, location);
+    }
+  },
 
+  validateLibraryRecord(record, location) {
+    if (typeof record.name !== "string" || !record.name.trim()) {
+      throw new Error(`Missing or invalid name: ${location}.`);
+    }
+    if (record.type !== undefined && !ENC.LIBRARY_TYPES.has(record.type)) {
+      throw new Error(`Invalid character type: ${location}.`);
+    }
+    for (const field of ["abilities", "resources"]) {
+      if (record[field] !== undefined &&
+          (!Array.isArray(record[field]) || !record[field].every(item => this.isBackupRecord(item)))) {
+        throw new Error(`Invalid ${field}: ${location}.`);
+      }
+    }
+    if (record.tags !== undefined && !Array.isArray(record.tags)) {
+      throw new Error(`Invalid tags: ${location}.`);
+    }
+    if (record.stats !== undefined && !this.isBackupRecord(record.stats)) {
+      throw new Error(`Invalid stats: ${location}.`);
+    }
+  },
+
+  validateLibraryRecords(entries) {
+    this.validateBackupRecords(entries, "library", "id", (record, location) =>
+      this.validateLibraryRecord(record, location));
+  },
+
+  validateEncounterRecord(record, location) {
+    if (typeof record.id !== "string" || !record.id.trim() ||
+        typeof record.name !== "string" || !record.name.trim() ||
+        !["active", "preset", "saved"].includes(record.kind) ||
+        (record.id === "active") !== (record.kind === "active")) {
+      throw new Error(`Invalid encounter identity: ${location}.`);
+    }
+    this.validateBackupRecords(record.combatants, `${location}.combatants`, "id", (combatant, where) =>
+      this.validateLibraryRecord(combatant, where));
+  },
+
+  validateBackupPayload(payload) {
+    this.validateBackupHeader(payload, "full");
+    this.validateLibraryRecords(payload.library);
+    this.validateBackupRecords(payload.encounters, "encounters", "id", (record, location) =>
+      this.validateEncounterRecord(record, location));
+    this.validateBackupRecords(payload.settings, "settings", "key", (record, location) => {
+      if (record.key !== "app-settings") throw new Error(`Invalid settings key: ${location}.`);
+    });
+    this.validateBackupRecords(payload.meta, "meta", "key");
+    if (Object.prototype.hasOwnProperty.call(payload, "snapshots")) {
+      this.validateBackupRecords(payload.snapshots, "snapshots", null, (record, location) => {
+        if (!this.isBackupRecord(record.encounter)) throw new Error(`Invalid snapshot encounter: ${location}.`);
+        this.validateEncounterRecord(record.encounter, `${location}.encounter`);
+      });
+    }
+  },
+
+  // Resolve only after commit. If queuing a clear/write throws synchronously,
+  // abort explicitly so already queued operations cannot commit on their own.
+  async runImportTransaction(stores, schedule, result, label) {
+    const db = await this.open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction("library", "readwrite");
+      const tx = db.transaction(stores, "readwrite");
+      let failure;
+      tx.oncomplete = () => failure ? reject(failure) : resolve(result);
+      tx.onerror = (event) => {
+        failure ||= event?.target?.error || tx.error || new Error(`${label} failed.`);
+        // Do not preventDefault: IndexedDB must abort on request errors.
+      };
+      tx.onabort = () => reject(failure || tx.error || new Error(`${label} was aborted.`));
+      try {
+        schedule(tx);
+      } catch (error) {
+        failure = error;
+        try { tx.abort(); } catch (_) { reject(error); }
+      }
+    });
+  },
+
+  async importLibrary(entries, replace = true) {
+    this.validateLibraryRecords(entries);
+    const normalizedEntries = entries.map((entry) => ENC.normalizeLibraryEntry(entry));
+    return this.runImportTransaction("library", (tx) => {
       const store = tx.objectStore("library");
       if (replace) store.clear();
       for (const entry of normalizedEntries) store.put(entry);
-      tx.oncomplete = () => resolve(normalizedEntries.length);
-      tx.onerror = () => reject(tx.error || new Error("Library import failed."));
-      tx.onabort = () => reject(tx.error || new Error("Library import was aborted."));
-    });
+    }, normalizedEntries.length, "Library import");
   },
 
   async importDatabase(payload, replace = true) {
     this.validateBackupPayload(payload);
 
-    const normalizedLibrary = (payload.library || []).map((entry) => ENC.normalizeLibraryEntry(entry));
-    const normalizedEncounters = (payload.encounters || []).map((encounter) => ENC.normalizeEncounter(encounter));
-    const normalizedSettings = (payload.settings || []).map((settings) => ENC.normalizeSettings(settings));
-    const normalizedMeta = (payload.meta || []).filter(
-      (item) => item && typeof item === "object" && !Array.isArray(item) && item.key !== undefined,
-    );
-    const normalizedSnapshots = (payload.snapshots || []).map((snapshot) => ({
-      createdAt: String(snapshot?.createdAt || new Date().toISOString()),
-      reason: String(snapshot?.reason || "imported snapshot"),
-      encounter: ENC.normalizeEncounter(snapshot?.encounter || {}),
-    }));
+    const normalizedLibrary = payload.library.map((entry) => ENC.normalizeLibraryEntry(entry));
+    const normalizedEncounters = payload.encounters.map((encounter) => ENC.normalizeEncounter(encounter));
+    const normalizedSettings = payload.settings.map((settings) => ENC.normalizeSettings(settings));
+    const normalizedMeta = payload.meta;
+    const hasSnapshots = Object.prototype.hasOwnProperty.call(payload, "snapshots");
+    const normalizedSnapshots = hasSnapshots ? payload.snapshots.map((snapshot) => ({
+      createdAt: String(snapshot.createdAt || new Date().toISOString()),
+      reason: String(snapshot.reason || "imported snapshot"),
+      encounter: ENC.normalizeEncounter(snapshot.encounter),
+    })) : [];
+    const stores = ["library", "encounters", "settings", "meta"];
+    if (hasSnapshots) stores.push("snapshots");
 
-    const db = await this.open();
-    const stores = ["library", "encounters", "settings", "meta", "snapshots"];
-
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(stores, "readwrite");
+    return this.runImportTransaction(stores, (tx) => {
       const libraryStore = tx.objectStore("library");
       const encounterStore = tx.objectStore("encounters");
       const settingsStore = tx.objectStore("settings");
       const metaStore = tx.objectStore("meta");
-      const snapshotStore = tx.objectStore("snapshots");
+      const snapshotStore = hasSnapshots ? tx.objectStore("snapshots") : null;
 
       if (replace) {
         libraryStore.clear();
         encounterStore.clear();
         settingsStore.clear();
         metaStore.clear();
-        snapshotStore.clear();
+        if (snapshotStore) snapshotStore.clear();
       }
 
       for (const entry of normalizedLibrary) libraryStore.put(entry);
@@ -452,10 +533,6 @@ ENC.db = {
       for (const settings of normalizedSettings) settingsStore.put(settings);
       for (const meta of normalizedMeta) metaStore.put(meta);
       for (const snapshot of normalizedSnapshots) snapshotStore.add(snapshot);
-
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error("Backup import failed."));
-      tx.onabort = () => reject(tx.error || new Error("Backup import was aborted."));
-    });
+    }, undefined, "Backup import");
   },
 };

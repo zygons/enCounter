@@ -53,19 +53,8 @@ ENC.backup = {
   },
 
   validateLibraryPayload(payload) {
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      throw new Error("This is not a valid enCounter Library backup.");
-    }
-    if (payload.app !== ENC.APP_NAME) {
-      throw new Error("This file was not created by enCounter.");
-    }
-    const schemaVersion = Number(payload.schemaVersion);
-    if (Number.isFinite(schemaVersion) && schemaVersion > ENC.DB_VERSION) {
-      throw new Error("This backup was created by a newer enCounter database version.");
-    }
-    if (!Array.isArray(payload.library)) {
-      throw new Error("This file does not contain a valid Library collection.");
-    }
+    ENC.db.validateBackupHeader(payload, "library");
+    ENC.db.validateLibraryRecords(payload.library);
   },
 
   async importFile(file, replace = true) {
@@ -83,13 +72,8 @@ ENC.backup = {
     }
 
     if (payload?.exportType === "library-entry") {
-      if (payload.app !== ENC.APP_NAME || !payload.entry || typeof payload.entry !== "object") {
-        throw new Error("This is not a valid enCounter Library entry export.");
-      }
-      const schemaVersion = Number(payload.schemaVersion);
-      if (Number.isFinite(schemaVersion) && schemaVersion > ENC.DB_VERSION) {
-        throw new Error("This Library entry was created by a newer enCounter database version.");
-      }
+      ENC.db.validateBackupHeader(payload, "library-entry");
+      ENC.db.validateLibraryRecords([payload.entry]);
       // A single-entry import never clears the rest of the Library.
       await ENC.db.importLibrary([payload.entry], false);
       return { type: "library entry", count: 1 };
