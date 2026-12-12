@@ -34,8 +34,13 @@
     <link rel="stylesheet" href="css/theme-artwork.css?v=alpha3-graphical-2" />
   </head>
 
-  <body class="dm-body">
+  <body class="dm-body dm-controller-blocked">
     <script src="js/theme-bootstrap.js?v=alpha3-hardening-1"></script>
+    <section id="dmControllerGate" class="dm-controller-gate" aria-labelledby="dmControllerTitle">
+      <h1 id="dmControllerTitle">enCounter — DM Console control</h1>
+      <p id="dmControllerStatus" role="status" aria-live="polite">Checking for another active DM Console…</p>
+      <button id="dmControllerWaitBtn" class="primary" type="button" hidden disabled>Request control when available</button>
+    </section>
     <!-- =========================================================
          APPLICATION HEADER
          ========================================================= -->
@@ -3288,6 +3293,7 @@
 
     <!-- DM Console Controller -->
 
+    <script src="js/core/dm-controller.js?v=alpha3-3-3-3d"></script>
     <script src="js/main.js?v=alpha3-phase3-1-14-2"></script>
   </body>
 </html>

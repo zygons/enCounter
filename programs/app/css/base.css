@@ -5950,3 +5950,30 @@ body.dm-body:is(.theme-fantasy, .theme-emerald) :is(.encounter-add-visibility-op
   text-shadow: none;
   pointer-events: none;
 }
+
+/* A waiting DM Console must not expose uninitialized controls. */
+body.dm-controller-blocked > :not(#dmControllerGate) {
+  display: none !important;
+}
+body.dm-controller-blocked > #dmControllerGate {
+  display: block !important;
+}
+.dm-controller-gate {
+  position: fixed;
+  z-index: 10000;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 12px 50px #0008;
+}
+.dm-controller-gate h1 { font-size: 1.25rem; margin: 0 0 12px; }
+.dm-controller-gate p { font-size: 1rem; line-height: 1.55; margin: 0 0 16px; }
+.dm-controller-gate[hidden], .dm-controller-gate button[hidden] { display: none !important; }

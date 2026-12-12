@@ -1919,6 +1919,11 @@ ENC.app = {
     // ========================================
 
     ENC.sync.onMessage(async (message) => {
+      if (message.type === "dm-control-requested") {
+        this.toast("Another DM Console is waiting. Finish your saves and close this tab to switch consoles.");
+        return;
+      }
+
       if (message.type === "display-hello") {
         this.playerDisplayConnected = true;
         this.playerDisplayAcknowledgedMode = null;
@@ -1956,9 +1961,5 @@ ENC.app = {
 };
 
 document.addEventListener("DOMContentLoaded", () => {
-  ENC.app.start().catch((error) => {
-    console.error(error);
-
-    alert(`enCounter could not start: ${error.message}`);
-  });
+  ENC.dmController.start(() => ENC.app.start());
 });
