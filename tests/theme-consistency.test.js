@@ -5,9 +5,9 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const read = (relative) => fs.readFileSync(path.join(root, relative), "utf8");
 
-test("all three UI themes are registered", () => {
+test("all four UI themes are registered", () => {
   const config = read("programs/app/js/core/config.js");
-  assert.match(config, /new Set\(\["original", "scifi", "fantasy"\]\)/);
+  assert.match(config, /new Set\(\["original", "scifi", "fantasy", "emerald"\]\)/);
 });
 
 test("Fantasy Player Display owns standby, scene, and combat surfaces", () => {

@@ -32,6 +32,9 @@ ENC.encounterSetupUI = {
     if (!active || active.sourceEncounterId !== savedTemplate.id) return false;
 
     active.name = savedTemplate.name;
+    active.showEncounterName = savedTemplate.showEncounterName !== false;
+    const nameVisibility = this.el("runShowEncounterName");
+    if (nameVisibility) nameVisibility.checked = active.showEncounterName;
     active.presentation = ENC.deepClone(savedTemplate.presentation || {
       schemaVersion: 1,
       sceneBackground: savedTemplate.display?.sceneImage || "",
@@ -208,6 +211,26 @@ ENC.encounterSetupUI = {
     if (volume) {
       volume.value = Math.round(Number(cue.volume ?? 0.8) * 100);
     }
+  },
+
+  setEventTrigger(prefix, trigger = {}) {
+    const asset = this.el(`encounterSetup${prefix}Asset`);
+    const volume = this.el(`encounterSetup${prefix}Volume`);
+    if (asset) asset.value = trigger.asset || "";
+    if (volume) volume.value = Math.round(Number(trigger.volume ?? 0.8) * 100);
+  },
+
+  readEventTrigger(prefix, name, existing = {}) {
+    const asset = this.el(`encounterSetup${prefix}Asset`)?.value || "";
+    const volume =
+      this.percent(this.el(`encounterSetup${prefix}Volume`)?.value, 80) / 100;
+    return {
+      ...ENC.normalizeAudioTrack(
+        { ...existing, name, asset, volume, loop: false },
+        { name, volume: 0.8 },
+      ),
+      loop: false,
+    };
   },
 
   readCue(index, existing = {}) {
@@ -419,6 +442,8 @@ ENC.encounterSetupUI = {
     this.el("encounterSetupName").textContent = template.name || "Template";
     const templateNameInput = this.el("encounterSetupTemplateName");
     if (templateNameInput) templateNameInput.value = template.name || "Template";
+    const nameVisibility = this.el("encounterSetupShowEncounterName");
+    if (nameVisibility) nameVisibility.checked = template.showEncounterName !== false;
     this.el("encounterSetupSystem").textContent = ENC.getSystemLabel(
       template.systemId,
       template.customProfile,
@@ -439,7 +464,7 @@ ENC.encounterSetupUI = {
     this.renderBackgroundPreview(
       this.el("encounterSetupScenePreview"),
       sceneImage,
-      "Default Scene screen will show the encounter title.",
+      "Default Scene screen uses the encounter name visibility setting.",
     );
     this.renderBackgroundPreview(
       this.el("encounterSetupCombatPreview"),
@@ -500,6 +525,12 @@ ENC.encounterSetupUI = {
         },
       );
     });
+
+    ENC.soundscapeUI?.renderEventSoundCards?.(
+      "encounterSetupEventSoundCards",
+      soundscape.eventTriggers,
+      { preview: false },
+    );
 
     [1, 2, 3].forEach((index) => {
       this.setCue(index, soundscape.cues[index - 1] || {});
@@ -610,6 +641,10 @@ ENC.encounterSetupUI = {
         ),
         ambience: combatAmbience,
       },
+      eventTriggers:
+        ENC.soundscapeUI?.collectEventSoundTriggers?.(
+          "encounterSetupEventSoundCards",
+        ) || current.eventTriggers,
       cues,
     });
   },
@@ -623,6 +658,12 @@ ENC.encounterSetupUI = {
       ["Scene ambience", this.el("encounterSetupSceneAmb1")?.value || "", ENC.sanitizeAudioUrl],
       ["Combat ambience", this.el("encounterSetupCombatAmb1")?.value || "", ENC.sanitizeAudioUrl],
     ];
+
+    for (const select of this.el("encounterSetupEventSoundCards")?.querySelectorAll?.(
+      "select[data-audio-select]",
+    ) || []) {
+      checks.push(["Combat event sound", select.value || "", ENC.sanitizeAudioUrl]);
+    }
 
     for (const [label, raw, sanitizer] of checks) {
       if (raw && !sanitizer(raw)) {
@@ -647,6 +688,18 @@ ENC.encounterSetupUI = {
     if ((actual.display?.combatImage || "") !== expected.combatImage) failures.push("Combat background");
     if ((actual.soundscape?.scene?.music?.asset || "") !== expected.sceneMusic) failures.push("Scene music");
     if ((actual.soundscape?.combat?.music?.asset || "") !== expected.combatMusic) failures.push("Combat music");
+    for (const event of ENC.COMBAT_EVENT_SOUND_EVENTS) {
+      const actualTrack = actual.soundscape?.eventTriggers?.[event.id] || {};
+      const expectedTrack = expected.eventTriggers?.[event.id] || {};
+      if ((actualTrack.asset || "") !== (expectedTrack.asset || "")) {
+        failures.push(`${event.label} event sound`);
+      } else if (
+        actualTrack.asset &&
+        Math.abs(Number(actualTrack.volume ?? 0.8) - Number(expectedTrack.volume ?? 0.8)) > 0.0001
+      ) {
+        failures.push(`${event.label} event volume`);
+      }
+    }
     if (failures.length) {
       throw new Error(`Save verification failed for: ${failures.join(", ")}.`);
     }
@@ -661,6 +714,7 @@ ENC.encounterSetupUI = {
     if (encounter.display?.combatImage) parts.push("Combat background ✓");
     if (encounter.soundscape?.combat?.music?.asset) parts.push("Combat music ✓");
     if (encounter.soundscape?.combat?.ambience?.some?.((track) => track.asset)) parts.push("Combat ambience ✓");
+    if (ENC.COMBAT_EVENT_SOUND_EVENTS.some((event) => encounter.soundscape?.eventTriggers?.[event.id]?.asset)) parts.push("Event sounds ✓");
     return parts.length ? parts.join(" · ") : "No media configured";
   },
 
@@ -707,9 +761,11 @@ ENC.encounterSetupUI = {
         combatImage: safeCombatImage,
         sceneMusic: ENC.sanitizeAudioUrl(this.el("encounterSetupSceneMusic")?.value || ""),
         combatMusic: ENC.sanitizeAudioUrl(this.el("encounterSetupCombatMusic")?.value || ""),
+        eventTriggers: ENC.deepClone(preparedSoundscape.eventTriggers),
       };
 
       updated.name = requestedName;
+      updated.showEncounterName = this.el("encounterSetupShowEncounterName")?.checked ?? (template.showEncounterName !== false);
       updated.presentation = {
         schemaVersion: 1,
         sceneBackground: safeSceneImage,
@@ -738,6 +794,9 @@ ENC.encounterSetupUI = {
         throw new Error("The saved encounter could not be verified in storage.");
       }
       const verified = this.verifyPersistedMedia(persisted, expected);
+      if (verified.showEncounterName !== updated.showEncounterName) {
+        throw new Error("Save verification failed for encounter name visibility.");
+      }
 
       this.templateId = verified.id;
       await ENC.encounterUI.refreshSaved();
@@ -782,6 +841,12 @@ ENC.encounterSetupUI = {
       this.save(),
     );
 
+    ENC.soundscapeUI?.bindEventSoundEditor?.(
+      "encounterSetupEventSoundCards",
+      "encounterSetupAddEventSoundBtn",
+      { preview: false, onChange: () => this.markDirty() },
+    );
+
     this.el("encounterSetupAddCombatantBtn")?.addEventListener("click", () =>
       this.addLibraryCombatant(),
     );
@@ -796,7 +861,7 @@ ENC.encounterSetupUI = {
         this.renderBackgroundPreview(
           this.el("encounterSetupScenePreview"),
           event.target.value,
-          "Default Scene screen will show the encounter title.",
+          "Default Scene screen uses the encounter name visibility setting.",
         );
       },
     );

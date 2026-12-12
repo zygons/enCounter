@@ -120,7 +120,7 @@ function activeEncounter(ENC) {
   });
 }
 
-test("reusable template resets transient combat state but preserves prepared setup", async () => {
+test("reusable template resets combat progress but preserves prepared status setup", async () => {
   const { ENC, stores } = loadPersistenceHarness();
   const source = activeEncounter(ENC);
 
@@ -134,9 +134,10 @@ test("reusable template resets transient combat state but preserves prepared set
   assert.equal(saved.currentId, null);
   assert.equal(saved.sourceEncounterId, null);
   assert.equal(combatant.hp, 21);
-  assert.deepEqual(Array.from(combatant.dnd5eConditions), []);
-  assert.equal(combatant.dnd5eExhaustion, 0);
-  assert.equal(combatant.visibleStatus, "");
+  assert.deepEqual(Array.from(combatant.dnd5eConditions), ["Poisoned"]);
+  assert.equal(combatant.dnd5eExhaustion, 2);
+  // Player-facing status setup survives a reusable template round-trip.
+  assert.equal(combatant.visibleStatus, "Concentrating");
   assert.equal(combatant.combatState, "active");
   assert.equal(combatant.delayed, false);
   // Hidden is encounter preparation, not transient combat damage/status.
@@ -177,6 +178,99 @@ test("saved encounter state preserves live combat progress and checkpoints a run
   assert.ok(stores.encounters.has(saved.id));
 });
 
+
+test("player visible status and live status effects survive active restart and Saved State resume", async () => {
+  const { ENC, stores } = loadPersistenceHarness();
+  const source = ENC.normalizeEncounter({
+    id: "active",
+    kind: "active",
+    name: "Player Persistence",
+    systemId: "dnd5e",
+    phase: "combat",
+    round: 3,
+    currentId: "player-1",
+    combatants: [
+      {
+        id: "player-1",
+        name: "Cleric",
+        type: "player",
+        systemId: "dnd5e",
+        maxHp: 50,
+        hp: 18,
+        initiative: 15,
+        visibleStatus: "Blessed • Concentrating",
+        dnd5eConditions: ["Prone", "Poisoned"],
+        dnd5eExhaustion: 1,
+        recoveryState: "normal",
+        combatState: "active",
+        createdOrder: 1,
+      },
+    ],
+  });
+
+  await ENC.db.saveActiveEncounter(source);
+  const restarted = await ENC.db.getActiveEncounter();
+  const restartedPlayer = restarted.combatants[0];
+
+  assert.equal(restartedPlayer.visibleStatus, "Blessed • Concentrating");
+  assert.deepEqual(Array.from(restartedPlayer.dnd5eConditions), ["Prone", "Poisoned"]);
+  assert.equal(restartedPlayer.dnd5eExhaustion, 1);
+
+  const saved = await ENC.db.saveEncounterState(restarted, "Player State");
+  const resumed = await ENC.db.loadSavedEncounter(saved.id);
+  const resumedPlayer = resumed.combatants[0];
+
+  assert.equal(resumedPlayer.visibleStatus, "Blessed • Concentrating");
+  assert.deepEqual(Array.from(resumedPlayer.dnd5eConditions), ["Prone", "Poisoned"]);
+  assert.equal(resumedPlayer.dnd5eExhaustion, 1);
+  assert.equal(stores.encounters.get("active").combatants[0].visibleStatus, "Blessed • Concentrating");
+});
+
+test("reusable templates retain Visible Status, D&D Conditions, and Exhaustion", async () => {
+  const { ENC } = loadPersistenceHarness();
+  const source = ENC.normalizeEncounter({
+    id: "active",
+    kind: "active",
+    name: "Prepared Labels",
+    systemId: "dnd5e",
+    combatants: [
+      {
+        id: "player-1",
+        name: "Fighter",
+        type: "player",
+        systemId: "dnd5e",
+        maxHp: 44,
+        hp: 12,
+        visibleStatus: "Tank • Front Line",
+        dnd5eConditions: ["Poisoned"],
+        dnd5eExhaustion: 2,
+      },
+      {
+        id: "goblin-1",
+        name: "Goblin",
+        type: "creature",
+        systemId: "dnd5e",
+        maxHp: 7,
+        hp: 2,
+        visibleStatus: "Goblin 1 • Bloodied",
+        dnd5eConditions: ["Prone"],
+      },
+    ],
+  });
+
+  const template = await ENC.db.saveEncounterTemplate(source, "Prepared Labels");
+  const player = template.combatants.find((combatant) => combatant.id === "player-1");
+  const goblin = template.combatants.find((combatant) => combatant.id === "goblin-1");
+
+  assert.ok(player);
+  assert.ok(goblin);
+  assert.equal(player.visibleStatus, "Tank • Front Line");
+  assert.equal(goblin.visibleStatus, "Goblin 1 • Bloodied");
+  assert.deepEqual(Array.from(player.dnd5eConditions), ["Poisoned"]);
+  assert.equal(player.dnd5eExhaustion, 2);
+  assert.deepEqual(Array.from(goblin.dnd5eConditions), ["Prone"]);
+});
+
 test("loading a reusable template creates a fresh active working copy", async () => {
   const { ENC, stores } = loadPersistenceHarness();
   const template = await ENC.db.saveEncounterTemplate(activeEncounter(ENC), "Reusable");
@@ -194,7 +288,8 @@ test("loading a reusable template creates a fresh active working copy", async ()
   assert.equal(loaded.currentId, null);
   assert.notEqual(loaded.combatants[0].id, storedCombatantId);
   assert.equal(loaded.combatants[0].hp, 21);
-  assert.deepEqual(Array.from(loaded.combatants[0].dnd5eConditions), []);
+  assert.deepEqual(Array.from(loaded.combatants[0].dnd5eConditions), ["Poisoned"]);
+  assert.equal(loaded.combatants[0].dnd5eExhaustion, 2);
   assert.equal(active.sourceEncounterId, template.id);
 });
 
@@ -260,4 +355,26 @@ test("active encounter round-trip preserves live combat progress and prepared pr
   assert.equal(restored.display.combatImage, source.display.combatImage);
   assert.equal(restored.soundscape.combat.music.asset, source.soundscape.combat.music.asset);
   assert.equal(restored.timer.durationMs, 600000);
+});
+
+test("encounter name visibility defaults to visible and persists independently of the DM title", async () => {
+  const { ENC } = loadPersistenceHarness();
+  assert.equal(ENC.createDefaultEncounter().showEncounterName, true);
+  assert.equal(ENC.normalizeEncounter({ name: "Legacy" }).showEncounterName, true);
+  const active = activeEncounter(ENC);
+  active.showEncounterName = false;
+  await ENC.db.saveActiveEncounter(active);
+  const reloaded = await ENC.db.getActiveEncounter();
+  assert.equal(reloaded.showEncounterName, false);
+  assert.equal(reloaded.name, active.name);
+  const template = await ENC.db.saveEncounterTemplate(active, "Secret Template");
+  const state = await ENC.db.saveEncounterState(active, "Secret State");
+  for (const saved of [template, state]) {
+    const loaded = await ENC.db.loadSavedEncounter(saved.id);
+    assert.equal(loaded.showEncounterName, false);
+    assert.equal(loaded.name, saved.name);
+    assert.equal(loaded.playerDisplayMode, "standby");
+  }
+  const visible = await ENC.db.saveEncounterTemplate({ ...active, showEncounterName: true }, "Public Template");
+  assert.equal((await ENC.db.loadSavedEncounter(visible.id)).showEncounterName, true);
 });

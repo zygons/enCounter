@@ -281,7 +281,29 @@ ENC.app = {
         return true;
       }
     } catch (error) {
-      // Cross-window access may fail in unusual browser states; reopen by name.
+      // Cross-window access may fail in unusual browser states; reacquire by name.
+    }
+
+    /*
+     * If the Player Display is already synchronized but this DM tab no longer
+     * has a direct window reference (for example after the DM Console itself
+     * was refreshed), reacquire the named window without navigating it.
+     * Navigating an already-fullscreen Player Display back to display.html can
+     * cause the browser to leave fullscreen.
+     */
+    if (this.playerDisplayConnected) {
+      try {
+        const existingWindow = window.open("", "enCounterPlayerDisplay");
+        if (existingWindow) {
+          this.playerDisplayWindow = existingWindow;
+          this.startPlayerDisplayWatch();
+          existingWindow.focus?.();
+          this.updatePlayerDisplayButton();
+          return true;
+        }
+      } catch (error) {
+        console.warn("Could not reacquire the existing Player Display", error);
+      }
     }
 
     const displayWindow = window.open(
@@ -301,6 +323,65 @@ ENC.app = {
     this.playerDisplayAcknowledgedMode = null;
     this.startPlayerDisplayWatch();
     this.updatePlayerDisplayButton();
+    return true;
+  },
+
+  async waitForPlayerDisplayMode(mode, timeoutMs = 900) {
+    const expected = ENC.PLAYER_DISPLAY_MODES.has(mode) ? mode : "standby";
+    if (!this.playerDisplayConnected) return true;
+    if (this.playerDisplayAcknowledgedMode === expected) return true;
+
+    const startedAt = Date.now();
+    return new Promise((resolve) => {
+      const check = () => {
+        if (!this.playerDisplayConnected) {
+          resolve(true);
+          return;
+        }
+        if (this.playerDisplayAcknowledgedMode === expected) {
+          resolve(true);
+          return;
+        }
+        if (Date.now() - startedAt >= timeoutMs) {
+          resolve(false);
+          return;
+        }
+        window.setTimeout(check, 25);
+      };
+      check();
+    });
+  },
+
+  async preparePlayerDisplayForEncounterTransition() {
+    const displayWasConnected = Boolean(this.playerDisplayConnected);
+
+    this.playerDisplayMode = "standby";
+    this.playerDisplayPaused = true;
+    this.playerDisplayAcknowledgedMode = null;
+
+    if (ENC.combat?.encounter) {
+      ENC.combat.encounter.playerDisplayMode = "standby";
+    }
+
+    /*
+     * Privacy first: send Standby while the old encounter is still the
+     * authoritative encounter. Only after the Player Display acknowledges the
+     * privacy screen may a load/new/resume operation replace encounter data.
+     */
+    this.broadcastDisplayState();
+    this.updatePlayerDisplayButton();
+    ENC.encounterUI?.renderPhase?.();
+
+    if (!displayWasConnected) return true;
+
+    const acknowledged = await this.waitForPlayerDisplayMode("standby");
+    if (!acknowledged) {
+      this.toast(
+        "Player Display did not confirm Stand By. Encounter change cancelled to prevent an accidental reveal.",
+      );
+      return false;
+    }
+
     return true;
   },
 
@@ -1425,6 +1506,10 @@ ENC.app = {
           return;
         }
 
+        const displaySecured =
+          (await this.preparePlayerDisplayForEncounterTransition()) !== false;
+        if (!displaySecured) return;
+
         await this.clearRuntimeTimerCheckpoint();
 
         ENC.combat.encounter = ENC.normalizeEncounter(
@@ -1498,6 +1583,10 @@ ENC.app = {
         }
 
         try {
+          const displaySecured =
+            (await this.preparePlayerDisplayForEncounterTransition()) !== false;
+          if (!displaySecured) return;
+
           const result = await ENC.backup.importFile(file, true);
 
           this.toast(`Imported ${result.type} backup.`);
@@ -1522,6 +1611,10 @@ ENC.app = {
         }
 
         try {
+          const displaySecured =
+            (await this.preparePlayerDisplayForEncounterTransition()) !== false;
+          if (!displaySecured) return;
+
           await ENC.backup.restoreLatestExternal();
 
           await this.reloadData();
@@ -1700,10 +1793,14 @@ ENC.app = {
     await ENC.combat.load();
     ENC.applyEncounterPresentation(ENC.combat.encounter);
 
-    this.playerDisplayMode = this.getSafeStartupPlayerDisplayMode(ENC.combat.encounter);
-    this.playerDisplayPaused = this.playerDisplayMode === "standby";
+    // reloadData() is used after a data import/restore that can replace the
+    // active encounter. Keep the already-open Player Display private until the
+    // DM deliberately chooses Show Scene or Show Combat again.
+    this.playerDisplayMode = "standby";
+    this.playerDisplayPaused = true;
+    this.playerDisplayAcknowledgedMode = null;
     if (ENC.combat.encounter) {
-      ENC.combat.encounter.playerDisplayMode = this.playerDisplayMode;
+      ENC.combat.encounter.playerDisplayMode = "standby";
     }
     ENC.audio.setSoundscape(ENC.combat.encounter?.soundscape);
     this.applyPreparedTimerConfig(ENC.combat.encounter?.timer);
@@ -1719,6 +1816,9 @@ ENC.app = {
     ENC.soundscapeUI.render();
 
     await this.renderSnapshots();
+
+    this.broadcastDisplayState();
+    this.updatePlayerDisplayButton();
 
     await this.refreshStorageStatus();
   },

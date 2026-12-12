@@ -14,22 +14,24 @@
 
     <link rel="icon" type="image/png" href="/assets/branding/favicon.png" />
 
-    <link rel="stylesheet" href="css/base.css?v=alpha3-phase3-1-14-1a" />
+    <link rel="stylesheet" href="css/base.css?v=alpha3-3-3-4-event-layout" />
     <link rel="stylesheet" href="css/timer.css" />
     <link
       rel="stylesheet"
-      href="css/theme-system.css?v=alpha3-phase3-1-13-6a"
+      href="css/theme-system.css?v=alpha3-3-3-emerald2"
     />
-    <link rel="stylesheet" href="css/theme-scifi.css?v=alpha3-phase3-1-13-6q" />
+    <link rel="stylesheet" href="css/theme-scifi.css?v=alpha3-graphical-1" />
     <link
       rel="stylesheet"
       href="css/theme-fantasy.css?v=alpha3-phase3-1-14-4a"
     />
+    <link rel="stylesheet" href="css/theme-emerald.css?v=alpha3-3-3-emerald2" />
 
     <link
       rel="stylesheet"
       href="css/workspace-layout.css?v=alpha3-phase3-1-13-4a"
     />
+    <link rel="stylesheet" href="css/theme-artwork.css?v=alpha3-graphical-2" />
   </head>
 
   <body class="dm-body">
@@ -169,13 +171,17 @@
         <div class="encounter-console-layout">
           <div class="encounter-console-main">
             <!-- Compact encounter command strip -->
-            <div class="panel encounter-command-strip run-command-strip">
+            <div id="runEncounterBanner" class="panel encounter-command-strip run-command-strip">
               <div class="encounter-command-copy">
                 <div class="eyebrow">ACTIVE ENCOUNTER</div>
                 <strong id="runEncounterTitle">Active Encounter</strong>
                 <span id="runEncounterSubtitle" class="run-encounter-subtitle"
                   >Round 1 // Prepared</span
                 >
+                <label class="encounter-add-visibility-option">
+                  <input id="runShowEncounterName" type="checkbox" checked />
+                  <span>Show encounter name to players</span>
+                </label>
               </div>
 
               <div class="encounter-command-actions run-command-actions">
@@ -368,6 +374,11 @@
                     </button>
                   </div>
 
+                  <label class="encounter-add-visibility-option">
+                    <input id="libraryHiddenOnAdd" type="checkbox" />
+                    <span>Hide combatant when adding</span>
+                  </label>
+
                   <div class="encounter-add-footer compact-add-footer">
                     <button id="openDmCharactersBtn" type="button">
                       Manage Character Library
@@ -450,6 +461,10 @@
                       Add Temporary
                     </button>
                   </div>
+                  <label class="encounter-add-visibility-option">
+                    <input id="quickHiddenOnAdd" type="checkbox" />
+                    <span>Hide combatant when adding</span>
+                  </label>
                 </div>
               </div>
 
@@ -1624,6 +1639,10 @@
                         </div>
                       </div>
 
+                      <label class="encounter-add-visibility-option">
+                        <input id="encounterSetupShowEncounterName" type="checkbox" checked />
+                        <span>Show encounter name to players</span>
+                      </label>
                       <div class="encounter-setup-grid">
                         <article class="encounter-setup-card">
                           <div class="eyebrow">ROLEPLAY / EXPLORATION</div>
@@ -1937,6 +1956,24 @@
                                 value="35"
                               />
                             </label>
+                          </div>
+                        </div>
+                      </details>
+
+                      <details class="encounter-setup-advanced">
+                        <summary>Combat event sounds</summary>
+                        <div class="encounter-setup-event-triggers">
+                          <p class="hint">
+                            Optional one-shot sounds stored with this encounter. Automatic playback is controlled globally under Settings → Combat Event Sounds. Loading, restoring, and syncing encounters do not trigger them.
+                          </p>
+                          <div
+                            id="encounterSetupEventSoundCards"
+                            class="event-sound-card-grid"
+                          ></div>
+                          <div class="event-sound-add-row">
+                            <button id="encounterSetupAddEventSoundBtn" type="button">
+                              + Add Event Sound
+                            </button>
                           </div>
                         </div>
                       </details>
@@ -2856,6 +2893,22 @@
         <div class="panel">
           <div class="section-heading">
             <div>
+              <div class="eyebrow">AUTOMATIC COMBAT FEEDBACK</div>
+              <h2>Combat Event Sounds</h2>
+            </div>
+          </div>
+          <p class="hint">
+            Optional one-shot sounds triggered by live DM combat actions. Automatic playback must be enabled under Settings → Combat Event Sounds. These do not fire while loading, restoring, or synchronizing encounter data.
+          </p>
+          <div id="combatEventSoundCards" class="event-sound-card-grid"></div>
+          <div class="event-sound-add-row">
+            <button id="addCombatEventSoundBtn" type="button">+ Add Event Sound</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="section-heading">
+            <div>
               <div class="eyebrow">ONE-SHOT SOUNDS</div>
               <h2>Sound Cues</h2>
             </div>
@@ -2987,7 +3040,29 @@
                 parchment</small
               >
             </label>
+
+            <label class="ui-theme-card ui-theme-card-emerald">
+              <input type="radio" name="uiTheme" value="emerald" />
+              <span class="ui-theme-swatch" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </span>
+              <strong>Emerald Grove</strong>
+              <small>Forest greens, moss accents, parchment, and antique gold</small>
+            </label>
           </div>
+        </div>
+
+        <div class="panel settings-audio-automation-panel">
+          <div class="eyebrow">COMBAT AUDIO AUTOMATION</div>
+          <h2>Combat Event Sounds</h2>
+          <label class="check-row">
+            <input id="combatEventSoundsEnabled" type="checkbox" />
+            <span>Enable automatic combat event sounds</span>
+          </label>
+          <p class="hint">
+            When enabled, the combat events selected on each Event Sound card can automatically play one-shot audio from live DM actions.
+            Event sound assignments remain saved when this option is turned off, and Preview buttons still work.
+          </p>
         </div>
 
         <div class="settings-grid settings-grid-cleanup">
@@ -3187,7 +3262,7 @@
 
     <!-- Core -->
 
-    <script src="js/core/config.js?v=alpha3-recovery-1"></script>
+    <script src="js/core/config.js?v=alpha3-3-3-5-1"></script>
     <script src="js/core/db.js?v=alpha3-phase3-compendium1"></script>
     <script src="js/core/sync.js?v=alpha3-phase3-compendium1"></script>
 
@@ -3197,13 +3272,13 @@
     <script src="js/modules/migration.js?v=alpha3-phase3-compendium1"></script>
     <script src="js/modules/dm-workspace.js?v=alpha3-phase3-compendium1"></script>
     <script src="js/modules/assets.js?v=alpha3-phase3-1-13-6k"></script>
-    <script src="js/modules/settings.js?v=alpha3-phase3-1-13-6a"></script>
+    <script src="js/modules/settings.js?v=alpha3-graphical-1"></script>
     <script src="js/modules/library.js?v=alpha3-phase3-1-14-3"></script>
-    <script src="js/modules/combat.js?v=alpha3-phase3-1-13-3"></script>
+    <script src="js/modules/combat.js?v=alpha3-3-3-5-1"></script>
     <script src="js/modules/compendium.js?v=alpha3-phase3-1-14-3"></script>
     <script src="js/modules/audio.js?v=alpha3-phase3-compendium1"></script>
-    <script src="js/modules/encounters.js?v=alpha3-phase3-1-14-4"></script>
-    <script src="js/modules/encounter-setup.js?v=alpha3-phase3-1-14-1"></script>
+    <script src="js/modules/encounters.js?v=alpha3-graphical-1"></script>
+    <script src="js/modules/encounter-setup.js?v=alpha3-3-3-5-1"></script>
     <script src="js/modules/soundscape.js?v=alpha3-phase3-compendium1"></script>
 
     <!-- Visual Timer Modules -->

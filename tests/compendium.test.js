@@ -51,10 +51,10 @@ test("Compendium can save a local Library copy or add an encounter-only creature
   const combat = read("programs/app/js/modules/combat.js");
   assert.match(compendium, /async saveToLibrary\(raw\)/);
   assert.match(compendium, /await ENC\.db\.put\("library", entry\)/);
-  assert.match(compendium, /async addToEncounter\(raw\)/);
-  assert.match(compendium, /ENC\.combat\.addLibraryEntry\(encounterEntry, initiative\)/);
-  assert.match(compendium, /await ENC\.combat\.addCompendiumEntry\(entry, initiative\)/);
-  assert.match(combat, /async addCompendiumEntry\(entry, initiative = 10\)/);
+  assert.match(compendium, /async addToEncounter\(raw, \{ hidden = false \} = \{\}\)/);
+  assert.match(compendium, /ENC\.combat\.addLibraryEntry\(encounterEntry, initiative, hidden\)/);
+  assert.match(compendium, /await ENC\.combat\.addCompendiumEntry\(entry, initiative, hidden\)/);
+  assert.match(combat, /async addCompendiumEntry\(entry, initiative = 10, hidden = false\)/);
   assert.match(combat, /sourceLibraryId:\s*null/);
 });
 

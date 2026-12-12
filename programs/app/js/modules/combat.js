@@ -15,7 +15,7 @@ ENC.combat = {
   addCombatantSource: "library",
 
   settings() {
-    return ENC.settingsUI.settings || ENC.DEFAULT_SETTINGS;
+    return ENC.settingsUI?.settings || ENC.DEFAULT_SETTINGS;
   },
 
   modules() {
@@ -182,7 +182,7 @@ ENC.combat = {
     }
   },
 
-  async addLibraryEntry(entry, initiative = 10) {
+  async addLibraryEntry(entry, initiative = 10, hidden = false) {
     const combatant = ENC.normalizeCombatant(
       {
         ...ENC.deepClone(entry),
@@ -195,7 +195,7 @@ ENC.combat = {
         dnd5eExhaustion: 0,
         visibleStatus: "",
         combatState: "active",
-        hidden: false,
+        hidden: Boolean(hidden),
         delayed: false,
         ready: false,
         createdOrder: Date.now() + Math.random(),
@@ -229,7 +229,7 @@ ENC.combat = {
     return persistedCombatant;
   },
 
-  async addCompendiumEntry(entry, initiative = 10) {
+  async addCompendiumEntry(entry, initiative = 10, hidden = false) {
     const normalizedEntry = ENC.normalizeLibraryEntry({
       ...ENC.deepClone(entry),
       id: entry.id || ENC.makeId("cmp"),
@@ -246,7 +246,7 @@ ENC.combat = {
         dnd5eExhaustion: 0,
         visibleStatus: "",
         combatState: "active",
-        hidden: false,
+        hidden: Boolean(hidden),
         delayed: false,
         ready: false,
         createdOrder: Date.now() + Math.random(),
@@ -296,6 +296,7 @@ ENC.combat = {
         ),
         maxHp: document.getElementById("quickMaxHp")?.value ?? "",
         hp: document.getElementById("quickMaxHp")?.value ?? "",
+        hidden: Boolean(document.getElementById("quickHiddenOnAdd")?.checked),
         createdOrder: Date.now() + Math.random(),
       },
       this.encounter.systemId,
@@ -309,6 +310,9 @@ ENC.combat = {
     if (quickMaxHp) quickMaxHp.value = "";
     await this.save("quick combatant added");
     this.render();
+    ENC.app.toast(
+      `${combatant.name} added${combatant.hidden ? " hidden from players" : ""}.`,
+    );
   },
 
   getCurrentIndex() {
@@ -426,14 +430,72 @@ ENC.combat = {
       this.removeDnd5eUnconscious(combatant);
     }
 
+    if (state !== previousState) {
+      const recoveryEvent = {
+        downed: "downed",
+        stable: "stabilized",
+        dead: "dead",
+      }[state];
+      if (recoveryEvent) this.triggerCombatEventSounds(recoveryEvent);
+    }
+
     await this.save(`recovery: ${state}`);
     this.render();
     return true;
   },
 
+  triggerCombatEventSounds(...eventNames) {
+    if (!this.settings().combatEventSoundsEnabled || !ENC.audio?.playCue) return false;
+
+    const soundscape = ENC.normalizeSoundscape(this.encounter?.soundscape);
+    const requested = [...new Set(eventNames.flat().filter((eventName) =>
+      ENC.COMBAT_EVENT_SOUND_EVENT_IDS.has(eventName),
+    ))];
+    const played = new Set();
+    let started = false;
+
+    for (const eventName of requested) {
+      const trigger = soundscape.eventTriggers?.[eventName];
+      if (!trigger?.asset) continue;
+
+      // A single Event Sound card can be checked for multiple events. If one
+      // DM action emits more than one of those events, play that card once.
+      const signature = `${trigger.asset}\u0000${Number(trigger.volume ?? 0.8)}`;
+      if (played.has(signature)) continue;
+      played.add(signature);
+      started = true;
+
+      Promise.resolve(ENC.audio.playCue(trigger)).catch((error) => {
+        ENC.app?.toast?.(error?.message || "Combat event sound could not start.");
+      });
+    }
+
+    return started;
+  },
+
+  triggerCombatEventSound(eventName) {
+    return this.triggerCombatEventSounds(eventName);
+  },
+
+  async setCombatantHidden(combatant, hidden) {
+    if (!combatant) return false;
+    const nextHidden = Boolean(hidden);
+    if (Boolean(combatant.hidden) === nextHidden) return true;
+    combatant.hidden = nextHidden;
+    this.triggerCombatEventSounds(nextHidden ? "hidden" : "revealed");
+    await this.save(nextHidden ? "combatant hidden" : "combatant revealed");
+    this.render();
+    return true;
+  },
+
+  async toggleCombatantHidden(combatant) {
+    return this.setCombatantHidden(combatant, !combatant?.hidden);
+  },
+
   async markCombatantDefeated(combatant) {
     if (!combatant) return false;
 
+    const wasDefeated = combatant.combatState === "defeated";
     combatant.combatState = "defeated";
     combatant.delayed = false;
     combatant.ready = false;
@@ -447,6 +509,7 @@ ENC.combat = {
       this.currentTurnRecoveryOpen = false;
     }
 
+    if (!wasDefeated) this.triggerCombatEventSound("defeated");
     await this.save("state: defeated");
     this.render();
     return true;
@@ -494,6 +557,11 @@ ENC.combat = {
     this.currentTurnConditionEditorOpen = false;
     this.currentTurnRecoveryOpen = false;
 
+    this.triggerCombatEventSounds(
+      "returned",
+      ...(takeTurn ? ["turnStart"] : []),
+    );
+
     await this.save("combatant returned to combat");
     this.render();
     if (takeTurn) this.followCurrentTurn();
@@ -502,7 +570,7 @@ ENC.combat = {
 
   async recordDnd5eDeathSave(
     combatant,
-    { successes = 0, failures = 0, message = "" } = {},
+    { successes = 0, failures = 0, message = "", eventSoundExtras = [] } = {},
   ) {
     if (
       !combatant ||
@@ -530,6 +598,11 @@ ENC.combat = {
         this.currentTurnRecoveryOpen = false;
       }
 
+      this.triggerCombatEventSounds(
+        "deathSaveFailure",
+        "dead",
+        ...eventSoundExtras,
+      );
       await this.save("D&D 5E death saves failed");
       this.render();
       ENC.app.toast(
@@ -545,6 +618,11 @@ ENC.combat = {
       this.resetDnd5eDeathSaves(combatant);
       this.addDnd5eUnconscious(combatant);
 
+      this.triggerCombatEventSounds(
+        "deathSaveSuccess",
+        "stabilized",
+        ...eventSoundExtras,
+      );
       await this.save("D&D 5E combatant stabilized");
       this.render();
       ENC.app.toast(
@@ -555,6 +633,10 @@ ENC.combat = {
       return true;
     }
 
+    const deathSaveEvents = [...eventSoundExtras];
+    if (successes > 0) deathSaveEvents.push("deathSaveSuccess");
+    if (failures > 0) deathSaveEvents.push("deathSaveFailure");
+    this.triggerCombatEventSounds(deathSaveEvents);
     await this.save("D&D 5E death save");
     this.render();
     if (message) ENC.app.toast(message);
@@ -585,6 +667,7 @@ ENC.combat = {
       this.removeDnd5eUnconscious(combatant);
       this.currentTurnRecoveryOpen = false;
 
+      this.triggerCombatEventSounds("deathSaveSuccess");
       await this.save("D&D 5E natural 20 death save");
       this.render();
       ENC.app.toast(`${combatant.name} rolled a natural 20 and regains 1 HP.`);
@@ -650,6 +733,7 @@ ENC.combat = {
     this.encounter.round = transition.round;
     this.currentTurnConditionEditorOpen = false;
     this.currentTurnRecoveryOpen = false;
+    this.triggerCombatEventSounds("turnStart");
 
     await this.save(
       hadCurrent ? (direction > 0 ? "next turn" : "previous turn") : "turn set",
@@ -671,6 +755,9 @@ ENC.combat = {
 
     if (combatant.hp === next) return true;
     combatant.hp = next;
+    const combatEvents = [];
+    if (next < previousHp) combatEvents.push("damage");
+    if (next > previousHp) combatEvents.push("healing");
 
     // D&D player characters automatically enter recovery at 0 HP. Other
     // combatants stay DM-controlled so enemies/NPCs are not forced to roll
@@ -689,6 +776,7 @@ ENC.combat = {
       combatant.ready = false;
       this.resetDnd5eDeathSaves(combatant);
       this.addDnd5eUnconscious(combatant);
+      combatEvents.push("downed");
       if (this.encounter.currentId === combatant.id) {
         this.currentTurnRecoveryOpen = true;
       }
@@ -715,6 +803,7 @@ ENC.combat = {
       }
     }
 
+    this.triggerCombatEventSounds(combatEvents);
     await this.save();
     this.render();
     return true;
@@ -736,6 +825,7 @@ ENC.combat = {
       }
       return this.recordDnd5eDeathSave(combatant, {
         failures: 1,
+        eventSoundExtras: ["damage"],
         message:
           `${combatant.name} took damage at 0 HP — one death-save failure. ` +
           "If the damage was a critical hit, add one additional failure manually.",
@@ -792,6 +882,7 @@ ENC.combat = {
       this.encounter.currentId = combatant.id;
       this.currentTurnConditionEditorOpen = false;
       this.currentTurnRecoveryOpen = false;
+      this.triggerCombatEventSounds("turnStart");
     }
 
     await this.save(
@@ -888,7 +979,7 @@ ENC.combat = {
     return box;
   },
 
-  createField(labelText, value, onChange, type = "text") {
+  createField(labelText, value, onChange, type = "text", options = {}) {
     const label = document.createElement("label");
     label.className = "compact-control";
     const span = document.createElement("span");
@@ -896,6 +987,9 @@ ENC.combat = {
     const input = document.createElement("input");
     input.type = type;
     input.value = value ?? "";
+    if (typeof options.onInput === "function") {
+      input.addEventListener("input", () => options.onInput(input.value));
+    }
     input.addEventListener("change", async () => onChange(input.value));
     label.append(span, input);
     return label;
@@ -1257,6 +1351,15 @@ ENC.combat = {
             await this.save();
             this.render();
           },
+          "text",
+          {
+            // Keep the in-memory encounter current on every keystroke. If the
+            // DM exits while the field still has focus, the final shutdown
+            // backup/save path will still see the latest player-facing status.
+            onInput: (value) => {
+              combatant.visibleStatus = value;
+            },
+          },
         ),
       );
     }
@@ -1382,11 +1485,7 @@ ENC.combat = {
       actionGroups.appendChild(
         this.createActionButton(
           combatant.hidden ? "Reveal to Players" : "Hide from Players",
-          async () => {
-            combatant.hidden = !combatant.hidden;
-            await this.save();
-            this.render();
-          },
+          () => this.toggleCombatantHidden(combatant),
         ),
       );
     }
@@ -1552,7 +1651,7 @@ ENC.combat = {
 
     if (modules.conditions || modules.status) {
       let conditionLabel = "Status";
-      if (combatant.systemId === "dnd5e") {
+      if (combatant.systemId === "dnd5e" && modules.conditions) {
         conditionLabel = "Conditions";
       } else if (
         ENC.getSystemProfile(combatant.systemId, combatant.customProfile)
@@ -1612,6 +1711,9 @@ ENC.combat = {
 
     const title = document.getElementById("runEncounterTitle");
     if (title) title.textContent = this.encounter.name || "Active Encounter";
+
+    const nameVisibility = document.getElementById("runShowEncounterName");
+    if (nameVisibility) nameVisibility.checked = this.encounter.showEncounterName !== false;
 
     const subtitle = document.getElementById("runEncounterSubtitle");
     if (subtitle) {
@@ -1776,7 +1878,7 @@ ENC.combat = {
       let conditionLabel = "Status";
       let hasConditionValue = Boolean(current.visibleStatus);
 
-      if (current.systemId === "dnd5e") {
+      if (current.systemId === "dnd5e" && modules.conditions) {
         const conditionCount = Array.isArray(current.dnd5eConditions)
           ? current.dnd5eConditions.length
           : 0;
@@ -1983,6 +2085,18 @@ ENC.combat = {
       .getElementById("emptyEncounter")
       .classList.toggle("hidden", combatantCount > 0);
     this.renderLibrarySelect();
+
+    const canHideNewCombatants = Boolean(this.modules().hiddenCombatants);
+    ["libraryHiddenOnAdd", "quickHiddenOnAdd"].forEach((id) => {
+      const input = document.getElementById(id);
+      if (!input) return;
+      input.disabled = !canHideNewCombatants;
+      input.closest(".encounter-add-visibility-option")?.classList.toggle(
+        "disabled",
+        !canHideNewCombatants,
+      );
+    });
+
     this.renderPresetControls();
     ENC.encounterUI?.renderPhase?.();
     this.renderCurrentTurnFocus();
@@ -2179,6 +2293,10 @@ ENC.combat = {
     ) {
       return false;
     }
+
+    const displaySecured =
+      (await ENC.app?.preparePlayerDisplayForEncounterTransition?.()) !== false;
+    if (!displaySecured) return false;
 
     const previousEncounter = this.encounter
       ? ENC.deepClone(this.encounter)
@@ -2412,13 +2530,15 @@ ENC.combat = {
     document
       .getElementById("currentTurnVisibilityBtn")
       ?.addEventListener("click", () => {
-        withCurrentCombatant(async (combatant) => {
-          combatant.hidden = !combatant.hidden;
-
-          await this.save();
-          this.render();
-        });
+        withCurrentCombatant((combatant) =>
+          this.toggleCombatantHidden(combatant),
+        );
       });
+
+    document.getElementById("runShowEncounterName")?.addEventListener("change", async (event) => {
+      this.encounter.showEncounterName = event.target.checked;
+      await this.save();
+    });
 
     document
       .getElementById("encounterName")
@@ -2459,7 +2579,15 @@ ENC.combat = {
         const initiative = Number(
           document.getElementById("libraryInitiative").value || 10,
         );
-        await this.addLibraryEntry(entry, initiative);
+        const hidden = Boolean(
+          document.getElementById("libraryHiddenOnAdd")?.checked,
+        );
+        const added = await this.addLibraryEntry(entry, initiative, hidden);
+        if (added?.id) {
+          ENC.app.toast(
+            `${added.name} added${hidden ? " hidden from players" : ""}.`,
+          );
+        }
       });
     document
       .getElementById("quickAddBtn")

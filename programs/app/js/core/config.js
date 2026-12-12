@@ -88,7 +88,7 @@ ENC.MODE_PRESETS = {
   standard: {
     hp: true,
     status: true,
-    conditions: false,
+    conditions: true,
     systemStats: true,
     abilities: false,
     resources: false,
@@ -123,11 +123,12 @@ ENC.DEFAULT_SETTINGS = {
     labels: ["Stat 1", "Stat 2", "Stat 3", "Stat 4"],
   },
   externalBackup: true,
+  combatEventSoundsEnabled: false,
   snapshotLimit: 20,
   uiTheme: "scifi",
 };
 
-ENC.UI_THEMES = new Set(["original", "scifi", "fantasy"]);
+ENC.UI_THEMES = new Set(["original", "scifi", "fantasy", "emerald"]);
 
 ENC.normalizeUiTheme = function (theme) {
   const value = String(theme || "").trim().toLowerCase();
@@ -138,7 +139,7 @@ ENC.applyUiTheme = function (theme, root = document.body) {
   const normalized = ENC.normalizeUiTheme(theme);
 
   if (root?.classList) {
-    root.classList.remove("theme-original", "theme-scifi", "theme-fantasy");
+    root.classList.remove("theme-original", "theme-scifi", "theme-fantasy", "theme-emerald");
     root.classList.add(`theme-${normalized}`);
     root.dataset.uiTheme = normalized;
   }
@@ -152,11 +153,13 @@ ENC.applyUiTheme = function (theme, root = document.body) {
   const subtitle = document.getElementById("themeSidebarSubtitle");
   if (subtitle) {
     subtitle.textContent =
-      normalized === "fantasy"
-        ? "ADVENTURE DM CONSOLE"
-        : normalized === "scifi"
-          ? "TACTICAL DM CONSOLE"
-          : "TTRPG ENCOUNTER CONSOLE";
+      normalized === "emerald"
+        ? "EMERALD GROVE DM CONSOLE"
+        : normalized === "fantasy"
+          ? "ADVENTURE DM CONSOLE"
+          : normalized === "scifi"
+            ? "TACTICAL DM CONSOLE"
+            : "TTRPG ENCOUNTER CONSOLE";
   }
 
   return normalized;
@@ -318,6 +321,137 @@ ENC.normalizeAudioTrack = function (track = {}, defaults = {}) {
   };
 };
 
+ENC.COMBAT_EVENT_SOUND_GROUPS = [
+  {
+    id: "hp-recovery",
+    label: "HP & Recovery",
+    events: ["damage", "healing", "downed", "stabilized", "returned", "dead"],
+  },
+  {
+    id: "combat",
+    label: "Combat",
+    events: ["defeated", "turnStart", "revealed", "hidden"],
+  },
+  {
+    id: "dnd5e",
+    label: "D&D 5E",
+    events: ["deathSaveSuccess", "deathSaveFailure"],
+  },
+];
+
+ENC.COMBAT_EVENT_SOUND_EVENTS = [
+  { id: "damage", label: "Damage", group: "hp-recovery" },
+  { id: "healing", label: "Healing", group: "hp-recovery" },
+  { id: "downed", label: "Downed", group: "hp-recovery" },
+  { id: "stabilized", label: "Stabilized", group: "hp-recovery" },
+  { id: "returned", label: "Returned to Combat", group: "hp-recovery" },
+  { id: "dead", label: "Marked Dead", group: "hp-recovery" },
+  { id: "defeated", label: "Defeated", group: "combat" },
+  { id: "turnStart", label: "Turn Starts", group: "combat" },
+  { id: "revealed", label: "Revealed to Players", group: "combat" },
+  { id: "hidden", label: "Hidden from Players", group: "combat" },
+  { id: "deathSaveSuccess", label: "Death Save Success", group: "dnd5e" },
+  { id: "deathSaveFailure", label: "Death Save Failure", group: "dnd5e" },
+];
+
+ENC.COMBAT_EVENT_SOUND_EVENT_IDS = new Set(
+  ENC.COMBAT_EVENT_SOUND_EVENTS.map((event) => event.id),
+);
+
+ENC.getCombatEventSoundDefinition = function (eventId) {
+  return (
+    ENC.COMBAT_EVENT_SOUND_EVENTS.find((event) => event.id === eventId) || null
+  );
+};
+
+ENC.createDefaultCombatEventTriggers = function () {
+  const triggers = {};
+  for (const event of ENC.COMBAT_EVENT_SOUND_EVENTS) {
+    triggers[event.id] = {
+      ...ENC.normalizeAudioTrack(
+        { name: `On ${event.label}`, loop: false, volume: 0.8 },
+        { name: `On ${event.label}`, volume: 0.8 },
+      ),
+      loop: false,
+    };
+  }
+  return triggers;
+};
+
+ENC.normalizeCombatEventTriggers = function (eventTriggers = {}) {
+  const source =
+    eventTriggers && typeof eventTriggers === "object" ? eventTriggers : {};
+  const normalized = {};
+
+  for (const event of ENC.COMBAT_EVENT_SOUND_EVENTS) {
+    normalized[event.id] = {
+      ...ENC.normalizeAudioTrack(source[event.id] || {}, {
+        name: `On ${event.label}`,
+        volume: 0.8,
+      }),
+      name: `On ${event.label}`,
+      loop: false,
+    };
+  }
+
+  return normalized;
+};
+
+ENC.groupCombatEventSoundAssignments = function (eventTriggers = {}) {
+  const normalized = ENC.normalizeCombatEventTriggers(eventTriggers);
+  const groups = new Map();
+
+  for (const event of ENC.COMBAT_EVENT_SOUND_EVENTS) {
+    const track = normalized[event.id];
+    if (!track?.asset) continue;
+    const volume = Math.min(1, Math.max(0, Number(track.volume ?? 0.8)));
+    const signature = `${track.asset}\u0000${volume}`;
+    if (!groups.has(signature)) {
+      groups.set(signature, {
+        asset: track.asset,
+        volume,
+        events: [],
+      });
+    }
+    groups.get(signature).events.push(event.id);
+  }
+
+  return [...groups.values()];
+};
+
+ENC.combatEventSoundTriggersFromAssignments = function (assignments = []) {
+  const triggers = ENC.createDefaultCombatEventTriggers();
+
+  for (const assignment of Array.isArray(assignments) ? assignments : []) {
+    const asset = ENC.sanitizeAudioUrl(assignment?.asset || "");
+    const volume = Math.min(
+      1,
+      Math.max(0, ENC.finiteNumber(assignment?.volume, 0.8)),
+    );
+    if (!asset) continue;
+
+    const events = Array.isArray(assignment?.events) ? assignment.events : [];
+    for (const eventId of events) {
+      if (!ENC.COMBAT_EVENT_SOUND_EVENT_IDS.has(eventId)) continue;
+      const event = ENC.getCombatEventSoundDefinition(eventId);
+      triggers[eventId] = {
+        ...ENC.normalizeAudioTrack(
+          {
+            name: `On ${event?.label || eventId}`,
+            asset,
+            volume,
+            loop: false,
+          },
+          { name: `On ${event?.label || eventId}`, volume: 0.8 },
+        ),
+        loop: false,
+      };
+    }
+  }
+
+  return triggers;
+};
+
 ENC.createDefaultSoundscape = function () {
   return {
     enabled: true,
@@ -341,6 +475,7 @@ ENC.createDefaultSoundscape = function () {
       }),
       ambience: [],
     },
+    eventTriggers: ENC.createDefaultCombatEventTriggers(),
     cues: [],
   };
 };
@@ -390,6 +525,7 @@ ENC.normalizeSoundscape = function (soundscape = {}) {
       }),
       ambience: normalizeList(combat.ambience, "continue"),
     },
+    eventTriggers: ENC.normalizeCombatEventTriggers(source.eventTriggers),
     cues: (Array.isArray(source.cues) ? source.cues : [])
       .slice(0, 20)
       .map((cue, index) => {
@@ -553,9 +689,13 @@ ENC.normalizeSettings = function (settings = {}) {
   const modules = {};
 
   for (const key of Object.keys(ENC.MODE_PRESETS.standard)) {
-    modules[key] = Object.prototype.hasOwnProperty.call(rawModules, key)
-      ? Boolean(rawModules[key])
-      : Boolean(baseModules[key]);
+    // Named modes always follow their current preset. Individual module
+    // changes move the Settings UI to Custom mode, so stale module values
+    // from an older release must not override a newer preset definition.
+    modules[key] =
+      mode === "custom" && Object.prototype.hasOwnProperty.call(rawModules, key)
+        ? Boolean(rawModules[key])
+        : Boolean(baseModules[key]);
   }
 
   const rawLimit = Number(source.snapshotLimit);
@@ -570,6 +710,7 @@ ENC.normalizeSettings = function (settings = {}) {
     systemId: ENC.normalizeSystemId(source.systemId || "generic"),
     customProfile: ENC.normalizeCustomProfile(source.customProfile),
     externalBackup: source.externalBackup !== false,
+    combatEventSoundsEnabled: source.combatEventSoundsEnabled === true,
     snapshotLimit,
     uiTheme: ENC.normalizeUiTheme(source.uiTheme || "scifi"),
   };
@@ -581,6 +722,7 @@ ENC.createDefaultEncounter = function () {
     kind: "active",
     sourceEncounterId: null,
     name: "New Encounter",
+    showEncounterName: true,
     systemId: "generic",
     customProfile: ENC.deepClone(ENC.DEFAULT_SETTINGS.customProfile),
     phase: "prepared",
@@ -860,11 +1002,25 @@ ENC.resetCombatantTransientState = function (combatant = {}) {
     ...source,
     hp: source.maxHp ?? source.hp ?? "",
     conditionTrack: "Normal",
-    dnd5eConditions: [],
-    dnd5eExhaustion: 0,
+    // Conditions and Exhaustion can be intentional player-facing/status setup
+    // as well as live combat state. Preserve them when saving/loading reusable
+    // encounter templates so they remain visible in the Run roster.
+    dnd5eConditions: Array.isArray(source.dnd5eConditions)
+      ? ENC.deepClone(source.dnd5eConditions)
+      : [],
+    dnd5eExhaustion: Math.max(
+      ENC.DND5E_EXHAUSTION_MIN,
+      Math.min(
+        ENC.DND5E_EXHAUSTION_MAX,
+        Number.parseInt(source.dnd5eExhaustion, 10) || 0,
+      ),
+    ),
     recoveryState: "normal",
     dnd5eDeathSaves: { successes: 0, failures: 0 },
-    visibleStatus: "",
+    // Visible Status is a player-facing annotation, not transient combat state.
+    // DMs use it for durable labels (for example, "Goblin 1") as well as
+    // descriptive status text, so reusable encounter templates must retain it.
+    visibleStatus: String(source.visibleStatus || ""),
     combatState: "active",
     delayed: false,
     ready: false,
@@ -1015,6 +1171,7 @@ ENC.normalizeEncounter = function (encounter = {}) {
         source.name ||
           (kind === "active" ? "New Encounter" : "Saved Encounter"),
       ).trim() || "Encounter",
+    showEncounterName: source.showEncounterName !== false,
     systemId,
     customProfile,
     phase,

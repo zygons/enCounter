@@ -72,6 +72,9 @@ ENC.settingsUI = {
             moduleContainer.appendChild(label);
         }
 
+        const combatEventSoundsEnabled = document.getElementById("combatEventSoundsEnabled");
+        if (combatEventSoundsEnabled) combatEventSoundsEnabled.checked = Boolean(this.settings.combatEventSoundsEnabled);
+
         document.getElementById("externalBackupEnabled").checked = Boolean(this.settings.externalBackup);
     },
 
@@ -93,6 +96,11 @@ ENC.settingsUI = {
             await this.save();
             this.render();
             ENC.combat?.render?.();
+        });
+
+        document.getElementById("combatEventSoundsEnabled")?.addEventListener("change", async (event) => {
+            this.settings.combatEventSoundsEnabled = event.target.checked;
+            await this.save();
         });
 
         document.getElementById("externalBackupEnabled").addEventListener("change", async (event) => {

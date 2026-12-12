@@ -103,3 +103,20 @@ test("theme header keeps Exit enCounter inside the header at high zoom breakpoin
     /body\.theme-scifi \.header-actions,[\s\S]*?grid-column:\s*auto;[\s\S]*?grid-row:\s*auto;/,
   );
 });
+
+test("Visible Status updates in memory while typing before persistence on change", () => {
+  const combat = fs.readFileSync(path.join(root, "programs/app/js/modules/combat.js"), "utf8");
+  assert.match(combat, /createField\(labelText, value, onChange, type = "text", options = \{\}\)/);
+  assert.match(combat, /input\.addEventListener\("input", \(\) => options\.onInput\(input\.value\)\)/);
+  assert.match(combat, /Visible Status[\s\S]*onInput: \(value\) => \{[\s\S]*combatant\.visibleStatus = value/);
+});
+
+
+test("Run roster renders D&D conditions and Exhaustion as status badges", () => {
+  const js = read("programs/app/js/modules/combat.js");
+  assert.match(js, /renderStatusCell\(combatant\)/);
+  assert.match(js, /for \(const condition of combatant\.dnd5eConditions \|\| \[]\)/);
+  assert.match(js, /add\(condition, "condition"\)/);
+  assert.match(js, /add\(`Exhaustion \${combatant\.dnd5eExhaustion}`, "exhaustion"\)/);
+  assert.match(js, /summary\.appendChild\(this\.renderStatusCell\(combatant\)\)/);
+});

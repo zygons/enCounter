@@ -145,10 +145,28 @@ ENC.encounterUI = {
     );
   },
 
+  // DM-only artwork: use the live phase's configured local background when
+  // present. The CSS retains theme artwork underneath as a missing-file fallback.
+  renderEncounterBanner(encounter) {
+    const banner = document.getElementById("runEncounterBanner");
+    if (!banner) return;
+    const images = encounter?.display || {};
+    const phase = encounter?.phase || "prepared";
+    const scene = ENC.sanitizeAssetUrl(images.sceneImage);
+    const combat = ENC.sanitizeAssetUrl(images.combatImage ?? encounter?.background);
+    const image = phase === "combat" ? (combat || scene) : (scene || combat);
+    if (image && ENC.combat?.modules?.().backgrounds) {
+      banner.style.setProperty("--art-encounter-banner", `url(${JSON.stringify(image)})`);
+    } else {
+      banner.style.removeProperty("--art-encounter-banner");
+    }
+  },
+
   renderPhase() {
     const encounter = ENC.combat?.encounter;
     if (!encounter) return;
 
+    this.renderEncounterBanner(encounter);
     const phase = encounter.phase || "prepared";
     const badge = document.getElementById("encounterPhaseStatus");
     if (badge) badge.textContent = phase.toUpperCase();
@@ -422,6 +440,10 @@ ENC.encounterUI = {
       return false;
     }
 
+    const displaySecured =
+      (await ENC.app?.preparePlayerDisplayForEncounterTransition?.()) !== false;
+    if (!displaySecured) return false;
+
     ENC.audio?.stopAll(250);
     await ENC.app?.clearRuntimeTimerCheckpoint?.();
 
@@ -636,6 +658,10 @@ ENC.encounterUI = {
         ENC.sortCombatants(encounter.combatants);
         encounter.currentId =
           encounter.combatants.find(ENC.isTurnEligibleCombatant)?.id || null;
+      }
+
+      if (previousPhase !== "combat" && encounter.currentId) {
+        ENC.combat?.triggerCombatEventSounds?.("turnStart");
       }
 
       /*

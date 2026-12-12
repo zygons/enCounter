@@ -250,5 +250,5 @@ test("recovery UI, styling, and Player Display integration are present", () => {
   assert.match(combat, /rollDnd5eDeathSave/);
   assert.match(combat, /returnCombatantToCombat/);
   assert.match(display, /recoveryState/);
-  assert.match(displayHtml, /js\/display\.js\?v=alpha3-recovery-1/);
+  assert.match(displayHtml, /js\/display\.js\?v=alpha3-3-3-5-1/);
 });

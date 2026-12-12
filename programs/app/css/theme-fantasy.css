@@ -609,6 +609,62 @@ body.theme-fantasy .encounter-library-tab.active {
   box-shadow: inset 0 -2px 0 var(--fantasy-cyan);
 }
 
+/* Add-combatant privacy control: Fantasy-owned surface and checkbox. */
+body.theme-fantasy .encounter-add-visibility-option {
+  border-color: rgba(215, 161, 63, 0.42);
+  background: rgba(42, 25, 12, 0.9);
+  color: #ead8b7;
+  box-shadow: inset 0 0 0 1px rgba(215, 161, 63, 0.035);
+}
+
+body.theme-fantasy .encounter-add-visibility-option:hover {
+  border-color: rgba(215, 161, 63, 0.68);
+  background: rgba(86, 50, 20, 0.42);
+  color: #fff2da;
+}
+
+body.theme-fantasy .encounter-add-visibility-option input,
+body.theme-fantasy .compendium-add-visibility-option input {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  margin: 0;
+  border: 1px solid rgba(215, 161, 63, 0.62);
+  border-radius: 2px;
+  background: #1d1108;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+}
+
+body.theme-fantasy .encounter-add-visibility-option input:checked,
+body.theme-fantasy .compendium-add-visibility-option input:checked {
+  border-color: var(--fantasy-cyan);
+  background: var(--fantasy-cyan);
+}
+
+body.theme-fantasy .encounter-add-visibility-option input:checked::after,
+body.theme-fantasy .compendium-add-visibility-option input:checked::after {
+  content: "✓";
+  display: block;
+  color: #1a0f07;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 12px;
+  text-align: center;
+}
+
+body.theme-fantasy .encounter-add-visibility-option input:focus-visible,
+body.theme-fantasy .compendium-add-visibility-option input:focus-visible {
+  outline: 2px solid rgba(243, 211, 146, 0.72);
+  outline-offset: 2px;
+}
+
+body.theme-fantasy .compendium-add-visibility-option {
+  color: #e2c28d;
+}
+
 /* ---------- Current-turn focus card ---------- */
 body.theme-fantasy .encounter-focus-column {
   grid-column: 2;
@@ -1776,6 +1832,20 @@ body.theme-fantasy .compact-add-footer {
   border-color: rgba(132, 98, 58, 0.4);
 }
 
+body.theme-fantasy .encounter-add-visibility-option {
+  border-color: rgba(215, 161, 63, 0.3);
+  background: rgba(31, 18, 9, 0.76);
+  color: #ead6b0;
+}
+
+body.theme-fantasy .encounter-add-visibility-option small {
+  color: #a98a62;
+}
+
+body.theme-fantasy .compendium-add-visibility-option {
+  color: #e7d3af;
+}
+
 body.theme-fantasy .encounter-source-callout {
   border-color: rgba(215, 161, 63, 0.3);
   border-radius: 2px;
@@ -2328,4 +2398,15 @@ body.theme-fantasy .compendium-results-panel,
 body.theme-fantasy .compendium-preview {
   background:
     linear-gradient(180deg, rgba(42, 24, 11, 0.92), rgba(25, 15, 8, 0.96));
+}
+
+/* Phase 3.3.3 — Soundscape status belongs to the Fantasy palette.
+   The ID-scoped base Soundscape rule is more specific than the older theme
+   selector, so keep this override equally specific. */
+body.theme-fantasy #soundscapeSection .soundscape-status,
+body.theme-fantasy #encounterAudioStatus.soundscape-status {
+  border-color: rgba(215, 161, 63, 0.58);
+  background: linear-gradient(180deg, rgba(86, 50, 20, 0.82), rgba(42, 25, 12, 0.94));
+  color: #f2d89b;
+  box-shadow: inset 0 0 0 1px rgba(255, 238, 202, 0.035);
 }

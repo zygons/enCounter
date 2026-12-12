@@ -51,6 +51,35 @@ function loadConfig() {
 
 const ENC = loadConfig();
 
+
+test("Standard mode enables structured Conditions and refreshes stale preset modules", () => {
+  assert.equal(ENC.MODE_PRESETS.standard.conditions, true);
+
+  const normalized = ENC.normalizeSettings({
+    mode: "standard",
+    modules: {
+      ...ENC.MODE_PRESETS.standard,
+      conditions: false,
+    },
+  });
+
+  assert.equal(normalized.mode, "standard");
+  assert.equal(normalized.modules.conditions, true);
+});
+
+test("Custom mode can still disable structured Conditions", () => {
+  const normalized = ENC.normalizeSettings({
+    mode: "custom",
+    modules: {
+      ...ENC.MODE_PRESETS.standard,
+      conditions: false,
+    },
+  });
+
+  assert.equal(normalized.mode, "custom");
+  assert.equal(normalized.modules.conditions, false);
+});
+
 test("sortCombatants orders by descending initiative and created order", () => {
   const combatants = [
     { id: "b", initiative: 10, createdOrder: 2 },
@@ -273,7 +302,7 @@ test("normalizeCombatant defaults invalid negative 5E Exhaustion to zero", () =>
   assert.equal(normalized.dnd5eExhaustion, 0);
 });
 
-test("resetCombatantTransientState clears reusable encounter combat state", () => {
+test("resetCombatantTransientState resets combat progress but preserves D&D status annotations", () => {
   const reset = ENC.resetCombatantTransientState({
     id: "fighter",
     maxHp: 42,
@@ -290,9 +319,9 @@ test("resetCombatantTransientState clears reusable encounter combat state", () =
 
   assert.equal(reset.hp, 42);
   assert.equal(reset.conditionTrack, "Normal");
-  assert.deepEqual(Array.from(reset.dnd5eConditions), []);
-  assert.equal(reset.dnd5eExhaustion, 0);
-  assert.equal(reset.visibleStatus, "");
+  assert.deepEqual(Array.from(reset.dnd5eConditions), ["Prone", "Poisoned"]);
+  assert.equal(reset.dnd5eExhaustion, 2);
+  assert.equal(reset.visibleStatus, "Concentrating");
   assert.equal(reset.combatState, "active");
   assert.equal(reset.delayed, false);
   assert.equal(reset.ready, false);

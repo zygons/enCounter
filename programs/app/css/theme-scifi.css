@@ -1362,3 +1362,15 @@ body.theme-scifi #startCombatBtn:hover:not(:disabled) {
     inset 0 0 14px rgba(24, 233, 255, 0.16),
     0 0 15px rgba(24, 233, 255, 0.15);
 }
+
+/* Hide-on-add controls retain the Sci-Fi palette and compact label. */
+body.theme-scifi .encounter-add-visibility-option,
+body.theme-scifi .compendium-add-visibility-option {
+  border-color: rgba(24,233,255,.42);
+  background: rgba(6,36,47,.82);
+  color: #d9f9ff;
+}
+body.theme-scifi .encounter-add-visibility-option input[type="checkbox"],
+body.theme-scifi .compendium-add-visibility-option input[type="checkbox"] {
+  accent-color: var(--scifi-cyan);
+}

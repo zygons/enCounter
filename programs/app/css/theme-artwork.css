@@ -1,0 +1,290 @@
+/*
+ * enCounter — graphical theme polish (Alpha 3)
+ * SPDX-License-Identifier: MIT
+ * Presentation only. This stylesheet is loaded only by the DM Console.
+ * No external assets, geometry changes to the workspace grid, or runtime logic.
+ * Artwork is bundled under assets/branding/theme-art, outside the asset library.
+ */
+
+body.dm-body.theme-original {
+  --art-frame: #709cae;
+  --art-metal: #acd3df;
+  --art-deep: #0b1a24;
+  --art-panel-top: #132c38;
+  --art-panel-bottom: #102532;
+  --art-edge: #365569;
+  --art-button-top: #204454;
+  --art-button-bottom: #132c38;
+  --art-field: #06141d;
+  --art-accent: #9dc5d0;
+  --art-text: #c6e0e7;
+  --art-glow: rgba(112,156,174,.22);
+  --art-banner: url("/assets/branding/theme-art/original-banner.webp");
+  --art-tl: url("/assets/branding/theme-art/original-corner-tl.png?v=2");
+  --art-tr: url("/assets/branding/theme-art/original-corner-tr.png?v=2");
+  --art-bl: url("/assets/branding/theme-art/original-corner-bl.png?v=2");
+  --art-br: url("/assets/branding/theme-art/original-corner-br.png?v=2");
+}
+
+body.dm-body.theme-scifi {
+  --art-frame: #1bacc9;
+  --art-metal: #7ce9f4;
+  --art-deep: #030e16;
+  --art-panel-top: #0b2a36;
+  --art-panel-bottom: #061c25;
+  --art-edge: #116077;
+  --art-button-top: #134658;
+  --art-button-bottom: #082632;
+  --art-field: #030e16;
+  --art-accent: #5fd9e9;
+  --art-text: #eafcff;
+  --art-glow: rgba(24,233,255,.25);
+  --art-banner: url("/assets/branding/theme-art/scifi-banner.webp");
+  --art-tl: url("/assets/branding/theme-art/scifi-corner-tl.png?v=2");
+  --art-tr: url("/assets/branding/theme-art/scifi-corner-tr.png?v=2");
+  --art-bl: url("/assets/branding/theme-art/scifi-corner-bl.png?v=2");
+  --art-br: url("/assets/branding/theme-art/scifi-corner-br.png?v=2");
+}
+
+body.dm-body.theme-fantasy {
+  --art-frame: #b18442;
+  --art-metal: #e2bd72;
+  --art-deep: #1a1009;
+  --art-panel-top: #402713;
+  --art-panel-bottom: #28190e;
+  --art-edge: #825b2d;
+  --art-button-top: #69401b;
+  --art-button-bottom: #34200f;
+  --art-field: #1a1009;
+  --art-accent: #d9aa52;
+  --art-text: #fff0d2;
+  --art-glow: rgba(215,161,63,.25);
+  --art-banner: url("/assets/branding/theme-art/fantasy-banner.webp");
+  --art-tl: url("/assets/branding/theme-art/fantasy-corner-tl.png?v=2");
+  --art-tr: url("/assets/branding/theme-art/fantasy-corner-tr.png?v=2");
+  --art-bl: url("/assets/branding/theme-art/fantasy-corner-bl.png?v=2");
+  --art-br: url("/assets/branding/theme-art/fantasy-corner-br.png?v=2");
+}
+
+body.dm-body.theme-emerald {
+  --art-frame: #b89a4d;
+  --art-metal: #f0d68a;
+  --art-deep: #06180b;
+  --art-panel-top: #1a3c1b;
+  --art-panel-bottom: #0b2712;
+  --art-edge: #887039;
+  --art-button-top: #375c1d;
+  --art-button-bottom: #142e13;
+  --art-field: #05170a;
+  --art-accent: #b6e66a;
+  --art-text: #f4f0d9;
+  --art-glow: rgba(165,212,94,.28);
+  --art-banner: url("/assets/branding/theme-art/emerald-banner.webp");
+  --art-tl: url("/assets/branding/theme-art/emerald-corner-tl.png?v=2");
+  --art-tr: url("/assets/branding/theme-art/emerald-corner-tr.png?v=2");
+  --art-bl: url("/assets/branding/theme-art/emerald-corner-bl.png?v=2");
+  --art-br: url("/assets/branding/theme-art/emerald-corner-br.png?v=2");
+}
+
+/* Rich, low-noise surfaces. Artwork stays behind content; no additional
+   stacking contexts, event-capturing overlays or clipped popovers. */
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) {
+  --art-corner-size: 34px;
+  --art-panel-layers:
+    radial-gradient(ellipse at 18% 0%, var(--art-glow), transparent 68%),
+    repeating-linear-gradient(135deg, rgba(255,255,255,.018) 0 1px, transparent 1px 7px),
+    linear-gradient(155deg, var(--art-panel-top), var(--art-panel-bottom) 65%, var(--art-deep));
+  --art-panel-sizes: auto, auto, auto;
+}
+
+/* Keep existing panels, toolbars, dialog access and responsive layout. */
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) .main-shell :is(.panel, .event-sound-card) {
+  border-color: var(--art-edge);
+  background-color: var(--art-panel-bottom);
+  background-image: var(--art-panel-layers);
+  background-size: var(--art-panel-sizes);
+  background-position: center, center, center;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.035), inset 0 0 26px rgba(0,0,0,.22), 0 4px 12px rgba(0,0,0,.27);
+}
+
+/* Scenic command strip. Theme-specific artwork is built in and never depends
+   on the current encounter's campaign assets. Configured encounter artwork may
+   replace the fallback layer. Scrims protect both the title
+   and the real command buttons, including when the buttons wrap. */
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .run-command-strip {
+  min-height: 102px;
+  border-color: var(--art-frame);
+  background-color: var(--art-deep);
+  background-image: linear-gradient(90deg, rgba(0,0,0,.84) 0%, rgba(0,0,0,.69) 20%, rgba(0,0,0,.12) 52%, rgba(0,0,0,.24) 71%, rgba(0,0,0,.83) 100%),
+    linear-gradient(0deg, rgba(0,0,0,.38), transparent 42%, transparent 70%, rgba(0,0,0,.20)),
+    var(--art-encounter-banner, none), var(--art-banner);
+  background-size: cover, cover, cover, cover;
+  background-position: center, center, center 50%, center 56%;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), inset 0 0 25px rgba(0,0,0,.30), 0 4px 18px rgba(0,0,0,.38);
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .run-command-strip::before {
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--art-frame), var(--art-metal), transparent);
+  box-shadow: 0 0 9px var(--art-glow);
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .encounter-command-copy {
+  text-shadow: 0 2px 4px #000, 0 0 10px rgba(0,0,0,.75);
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection #runEncounterTitle {
+  color: var(--art-text);
+  font-size: clamp(19px, 1.4vw, 28px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .encounter-command-copy .eyebrow,
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .run-encounter-subtitle {
+  color: var(--art-metal);
+}
+/* Sidebar and header get an engraved/beveled edge, without altering the
+   original theme's horizontal navigation or the other themes' sidebar. */
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) .app-header,
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) .main-nav.workspace-nav {
+  background-image: linear-gradient(180deg, var(--art-glow), transparent 42%), linear-gradient(135deg, var(--art-panel-bottom), var(--art-deep));
+  border-color: var(--art-edge);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 3px 16px rgba(0,0,0,.26);
+}
+body.dm-body:is(.theme-fantasy, .theme-emerald) .main-nav.workspace-nav {
+  background-image: var(--art-tr), var(--art-bl), linear-gradient(180deg, var(--art-panel-top), var(--art-deep) 62%);
+  background-size: 60px 60px, 60px 60px, auto;
+  background-position: top right, bottom left, center;
+  background-repeat: no-repeat;
+}
+/* Existing action semantics take precedence: style neutral buttons and the
+   primary next-turn control without changing destructive/disabled states. */
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) :is(.main-shell, .workspace-nav) button:not(:disabled):not(.danger-outline):not(.danger):not(.damage):not(.heal):not(.primary):not(.active):not(.selected):not(.current-turn-state-action):not([aria-pressed="true"]):not([aria-selected="true"]) {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.09), inset 0 -1px 0 rgba(0,0,0,.22);
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .run-command-actions button:not(.primary):not(:disabled),
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .encounter-load-menu > summary {
+  color: var(--art-text);
+  background: linear-gradient(180deg, var(--art-button-top), var(--art-button-bottom));
+  border-color: var(--art-frame);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 2px 5px rgba(0,0,0,.42);
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection :is(.run-command-actions button.primary, #nextTurnBtn):not(:disabled) {
+  border-color: var(--art-accent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.20), inset 0 -1px 0 rgba(0,0,0,.32), 0 0 12px var(--art-glow);
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection :is(.run-command-actions button, .encounter-load-menu > summary):hover:not(:disabled) {
+  border-color: var(--art-metal);
+}
+/* Preserve the existing current-turn marker and row sizing. */
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .combatant-card.combatant-row.current {
+  border-color: var(--art-accent);
+  box-shadow: inset 3px 0 0 var(--art-accent), inset 0 0 19px var(--art-glow), 0 0 8px var(--art-glow);
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection :is(.combatant-portrait, .current-turn-portrait-host) {
+  border-color: var(--art-frame);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 2px 6px rgba(0,0,0,.32);
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .current-turn-hp-actions .hp-action.damage:not(:disabled) {
+  border-color: #bb665c;
+  background: linear-gradient(180deg, #753b31, #43221e);
+  color: #ffebe4;
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .current-turn-hp-actions .hp-action.heal:not(:disabled) {
+  border-color: #6ca56d;
+  background: linear-gradient(180deg, #315b37, #17351f);
+  color: #e7ffdf;
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .current-turn-hp-actions .hp-action.damage:hover:not(:disabled) {
+  border-color: #ffaba0;
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .current-turn-hp-actions .hp-action.heal:hover:not(:disabled) {
+  border-color: #b6eaaa;
+}
+/* Art and framing only; event cards retain their existing container queries. */
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) .event-sound-card {
+  --art-corner-size: 25px;
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) :is(.event-sound-card-title, .event-sound-group-title) {
+  color: var(--art-metal);
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) .event-sound-checkbox > input[type="checkbox"] {
+  accent-color: var(--art-accent);
+}
+body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) :is(.main-shell, .workspace-nav) :is(button, summary, input, select, textarea):focus-visible {
+  outline: 2px solid var(--art-accent);
+  outline-offset: 2px;
+}
+@media (max-width: 1000px) {
+  body.dm-body:is(.theme-original, .theme-scifi, .theme-fantasy, .theme-emerald) #encounterSection .run-command-strip {
+    min-height: 82px;
+    background-image: linear-gradient(90deg, rgba(0,0,0,.83), rgba(0,0,0,.50) 54%, rgba(0,0,0,.76)),
+      linear-gradient(0deg, rgba(0,0,0,.36), transparent 50%), var(--art-encounter-banner, none), var(--art-banner);
+    background-size: cover, cover, cover, cover;
+  }
+}
+
+/* Give the existing Fantasy logo a bronze finish and keep the same artwork
+   in the Emerald brand. Preserve the Original and Sci-Fi branding. */
+body.dm-body.theme-fantasy .sci-fi-sidebar-brand img {
+  filter: sepia(1) saturate(1.5) hue-rotate(355deg) brightness(1.12) drop-shadow(0 0 8px rgba(215,161,63,.3));
+}
+/* Match the roster/turn header surfaces to the graphical panel palette. */
+body.dm-body:is(.theme-original,.theme-scifi,.theme-fantasy,.theme-emerald) #encounterSection :is(.encounter-roster-toolbar,.tactical-panel-heading) {
+  background-image: linear-gradient(155deg, var(--art-panel-top), var(--art-panel-bottom));
+  background-size: auto;
+  background-position: center;
+  background-repeat: no-repeat;
+  border-bottom-color: var(--art-frame);
+}
+/* Keep warm-theme field borders and active navigation independent of base cyan. */
+body.dm-body:is(.theme-fantasy,.theme-emerald) .app-header :is(input,select),
+body.dm-body:is(.theme-fantasy,.theme-emerald) #encounterSection .combatant-hp-input {
+  border-color: var(--art-edge);
+  background: var(--art-field);
+  color: var(--art-text);
+}
+body.dm-body:is(.theme-fantasy,.theme-emerald) .workspace-nav .nav-button.active {
+  border-color: var(--art-frame);
+  box-shadow: inset 3px 0 0 var(--art-accent), 0 0 10px var(--art-glow);
+}
+
+/* Foreground ornament frame: child headers/rows cannot hide the corners.
+   Absolute decoration has no layout footprint and cannot intercept input.
+   Smaller internal boxes use a compact version; no Player Display selectors. */
+body.dm-body:is(.theme-original,.theme-scifi,.theme-fantasy,.theme-emerald) .main-shell :is(.panel,.event-sound-card,.current-turn-action-group,.current-turn-stat) {
+  position: relative;
+  --art-frame-size: 28px;
+}
+body.dm-body:is(.theme-fantasy,.theme-emerald) .main-shell :is(.panel,.event-sound-card) {
+  --art-frame-size: 44px;
+}
+body.dm-body:is(.theme-fantasy,.theme-emerald) #encounterSection .run-command-strip {
+  --art-frame-size: 56px;
+}
+body.dm-body:is(.theme-original,.theme-scifi,.theme-fantasy,.theme-emerald) .main-shell :is(.current-turn-action-group,.current-turn-stat) {
+  --art-frame-size: 17px;
+}
+body.dm-body:is(.theme-original,.theme-scifi,.theme-fantasy,.theme-emerald) .main-shell :is(.panel,.event-sound-card,.current-turn-action-group,.current-turn-stat)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: var(--art-tl), var(--art-tr), var(--art-bl), var(--art-br);
+  background-size: var(--art-frame-size) var(--art-frame-size), var(--art-frame-size) var(--art-frame-size), var(--art-frame-size) var(--art-frame-size), var(--art-frame-size) var(--art-frame-size);
+  background-position: top left, top right, bottom left, bottom right;
+  background-repeat: no-repeat;
+}
+@media (max-width: 1000px) {
+  body.dm-body:is(.theme-fantasy,.theme-emerald) .main-shell :is(.panel,.event-sound-card) { --art-frame-size: 32px; }
+  body.dm-body:is(.theme-fantasy,.theme-emerald) #encounterSection .run-command-strip { --art-frame-size: 36px; }
+}
+/* Keep the larger ornaments away from compact labels and action buttons. */
+body.dm-body:is(.theme-fantasy,.theme-emerald) #encounterSection .encounter-rail-panel {
+  --art-frame-size: 32px;
+  padding-inline: 13px;
+}
+body.dm-body:is(.theme-fantasy,.theme-emerald) #encounterSection :is(.encounter-roster-toolbar,.tactical-panel-heading,.current-turn-controls) {
+  padding-inline: 17px;
+}

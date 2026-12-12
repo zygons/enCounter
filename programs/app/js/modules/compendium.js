@@ -581,17 +581,29 @@ ENC.compendiumUI = {
 
     const actions = document.createElement("div");
     actions.className = "compendium-preview-actions";
+    const visibility = document.createElement("label");
+    visibility.className = "compendium-add-visibility-option";
+    const hideInput = document.createElement("input");
+    hideInput.type = "checkbox";
+    hideInput.id = "compendiumHiddenOnAdd";
+    hideInput.disabled = !ENC.combat?.modules?.().hiddenCombatants;
+    const visibilityText = document.createElement("span");
+    visibilityText.textContent = "Hide combatant when adding";
+    visibility.append(hideInput, visibilityText);
+
     const add = document.createElement("button");
     add.type = "button";
     add.className = "primary";
     add.textContent = "Add to Encounter";
-    add.addEventListener("click", () => this.addToEncounter(raw));
+    add.addEventListener("click", () =>
+      this.addToEncounter(raw, { hidden: hideInput.checked }),
+    );
     const save = document.createElement("button");
     save.type = "button";
     save.textContent = saved ? "Update Library Copy" : "Save to Library";
     save.disabled = false;
     save.addEventListener("click", () => this.saveToLibrary(raw));
-    actions.append(add, save);
+    actions.append(visibility, add, save);
     header.append(text, actions);
 
     const stats = document.createElement("div");
@@ -760,7 +772,7 @@ ENC.compendiumUI = {
     });
   },
 
-  async addToEncounter(raw) {
+  async addToEncounter(raw, { hidden = false } = {}) {
     return this.withActionLock("Adding creature to the encounter…", async () => {
       try {
         if (!ENC.combat?.encounter) {
@@ -799,10 +811,10 @@ ENC.compendiumUI = {
             createdAt: saved.createdAt,
             updatedAt: saved.updatedAt,
           });
-          combatant = await ENC.combat.addLibraryEntry(encounterEntry, initiative);
+          combatant = await ENC.combat.addLibraryEntry(encounterEntry, initiative, hidden);
           sourceLabel = "Library";
         } else {
-          combatant = await ENC.combat.addCompendiumEntry(entry, initiative);
+          combatant = await ENC.combat.addCompendiumEntry(entry, initiative, hidden);
         }
 
         if (!combatant?.id) {
@@ -824,7 +836,7 @@ ENC.compendiumUI = {
           item.compendiumSource?.key === entry.compendiumSource?.key
         ).length;
         const duplicateNote = duplicateCount > 1 ? ` · ${duplicateCount} copies of this creature in encounter` : "";
-        const message = `${entry.name} added from ${sourceLabel} at initiative ${initiative}.`;
+        const message = `${entry.name} added from ${sourceLabel} at initiative ${initiative}${hidden ? " · hidden from players" : ""}.`;
         this.setStatus(message, "success");
         ENC.app.toast(`${entry.name} added to the encounter · ${count} combatant${count === 1 ? "" : "s"} total${duplicateNote}.`);
         return persistedCombatant;

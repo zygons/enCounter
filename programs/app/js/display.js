@@ -373,6 +373,14 @@ ENC.display = {
        SCENE PRESENTATION CONTENT
     ======================================== */
 
+  renderEncounterName(element, fallback, standby = false) {
+    if (!element) return;
+    const visible = standby || this.encounter?.showEncounterName !== false;
+    element.textContent = visible ? (standby ? fallback : this.encounter?.name || fallback) : "";
+    element.hidden = !visible;
+    element.classList.toggle("hidden", !visible);
+  },
+
   updateScenePresentation(sceneImage = "") {
     const presentation = document.getElementById("scenePresentation");
     const title = document.getElementById("scenePresentationTitle");
@@ -384,7 +392,7 @@ ENC.display = {
     presentation.classList.add("show");
     presentation.classList.toggle("has-background", hasBackground);
 
-    if (title) title.textContent = this.encounter?.name || "Encounter Scene";
+    this.renderEncounterName(title, "Encounter Scene");
     if (subtitle) {
       subtitle.textContent = hasBackground
         ? "Scene"
@@ -440,8 +448,8 @@ ENC.display = {
 
     document.body.classList.remove("scene-has-image", "scene-no-image");
 
-    document.getElementById("displayEncounterName").textContent =
-      "Awaiting Encounter";
+    this.renderEncounterName(document.getElementById("displayEncounterName"), "Awaiting Encounter", true);
+    this.renderEncounterName(document.getElementById("scenePresentationTitle"), "Encounter Scene", true);
 
     document.getElementById("displaySystem").textContent = "Stand By";
 
@@ -479,7 +487,7 @@ ENC.display = {
     this.updateScenePresentation(sceneImage);
 
     const name = document.getElementById("displayEncounterName");
-    if (name) name.textContent = this.encounter.name || "Scene";
+    this.renderEncounterName(name, "Scene");
     this.updateIdleLogo(Boolean(sceneImage));
   },
 
@@ -544,8 +552,8 @@ ENC.display = {
        Encounter header
        ---------------------------------------- */
 
-    document.getElementById("displayEncounterName").textContent =
-      this.encounter.name || "New Encounter";
+    this.renderEncounterName(document.getElementById("displayEncounterName"), "New Encounter");
+    this.renderEncounterName(document.getElementById("scenePresentationTitle"), "Encounter Scene");
 
     document.getElementById("displaySystem").textContent = ENC.getSystemLabel(
       this.encounter.systemId,
@@ -805,22 +813,26 @@ ENC.display = {
         /*
          * We now know whether the DM wants
          * the Player Display visible or
-         * hidden.
+         * hidden. Privacy-first ordering matters here: when the authoritative
+         * mode is Standby, apply the privacy screen before accepting any new
+         * encounter payload.
          */
         this.awaitingDmState = false;
+        const requestedMode =
+          message.playerDisplayMode ||
+          (message.playerDisplayPaused
+            ? "standby"
+            : message.encounter?.phase === "combat"
+              ? "combat"
+              : "scene");
+
+        if (requestedMode === "standby") {
+          this.setDisplayMode("standby");
+        }
 
         if (message.encounter) {
           this.encounter = ENC.normalizeEncounter(message.encounter);
         }
-
-        this.setDisplayMode(
-          message.playerDisplayMode ||
-            (message.playerDisplayPaused
-              ? "standby"
-              : this.encounter?.phase === "combat"
-                ? "combat"
-                : "scene"),
-        );
 
         /*
          * main.js will include the current
@@ -832,6 +844,10 @@ ENC.display = {
          */
         if (message.timer) {
           this.applyTimerState(message.timer);
+        }
+
+        if (requestedMode !== "standby") {
+          this.setDisplayMode(requestedMode);
         }
 
         if (!this.paused) {
@@ -849,10 +865,27 @@ ENC.display = {
         this.markDmSeen();
         this.awaitingDmState = false;
         if (message.uiTheme) this.applyTheme(message.uiTheme);
+
+        const requestedMode = ENC.PLAYER_DISPLAY_MODES.has(message.mode)
+          ? message.mode
+          : "standby";
+
+        /*
+         * When entering Standby, cover the Player Display before storing a
+         * replacement encounter. This prevents a newly loaded roster from
+         * being painted for even a frame during an encounter transition.
+         */
+        if (requestedMode === "standby") {
+          this.setDisplayMode("standby");
+        }
+
         if (message.encounter)
           this.encounter = ENC.normalizeEncounter(message.encounter);
         if (message.timer) this.applyTimerState(message.timer);
-        this.setDisplayMode(message.mode || "standby");
+
+        if (requestedMode !== "standby") {
+          this.setDisplayMode(requestedMode);
+        }
         return;
       }
 
@@ -866,15 +899,16 @@ ENC.display = {
         this.awaitingDmState = false;
 
         /*
-         * main.js includes the newest
-         * encounter when changing display
-         * visibility.
+         * Privacy-first ordering for the legacy visibility message too: when
+         * hiding, cover the display before accepting a replacement encounter.
          */
+        if (message.paused) this.setPaused(true);
+
         if (message.encounter) {
           this.encounter = ENC.normalizeEncounter(message.encounter);
         }
 
-        this.setPaused(Boolean(message.paused));
+        if (!message.paused) this.setPaused(false);
 
         /*
          * Refresh the timer from the DM's

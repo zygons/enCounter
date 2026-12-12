@@ -5,6 +5,8 @@
  */
 
 ENC.soundscapeUI = {
+  maxEventSoundCards: 8,
+
   trackFromRow(prefix, defaultName, defaultVolume = 0.4, defaultBehavior = "stop") {
     const asset = document.getElementById(`${prefix}Asset`)?.value || "";
     const volume = Number(document.getElementById(`${prefix}Volume`)?.value ?? defaultVolume * 100) / 100;
@@ -25,6 +27,240 @@ ENC.soundscapeUI = {
     const name = document.getElementById(`cue${index}Name`)?.value.trim() || `Cue ${index}`;
     const volume = Number(document.getElementById(`cue${index}Volume`)?.value ?? 80) / 100;
     return { ...ENC.normalizeAudioTrack({ name, asset, volume, loop: false }, { name, volume: 0.8 }), loop: false };
+  },
+
+  populateAudioSelect(select, selected = "") {
+    if (!select) return;
+    const audioItems = ENC.assets.byPrefix("sounds/");
+    const prefix = select.dataset.audioPrefix || "sounds/";
+    select.innerHTML = '<option value="">— None —</option>';
+    for (const item of audioItems.filter((entry) => entry.category.startsWith(prefix))) {
+      const option = document.createElement("option");
+      option.value = item.url;
+      option.textContent = `${item.category.replace("sounds/", "")} / ${item.name}`;
+      select.appendChild(option);
+    }
+    if ([...select.options].some((option) => option.value === selected)) {
+      select.value = selected;
+    }
+  },
+
+  refreshAudioSelects() {
+    for (const select of document.querySelectorAll("select[data-audio-select]")) {
+      this.populateAudioSelect(select, select.value);
+    }
+  },
+
+  createEventSoundCheckbox(event, checked = false) {
+    const label = document.createElement("label");
+    label.className = "event-sound-checkbox";
+
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.dataset.combatEvent = event.id;
+    input.checked = checked;
+
+    const text = document.createElement("span");
+    text.textContent = event.label;
+
+    label.append(input, text);
+    return label;
+  },
+
+  createEventSoundCard(container, assignment = {}, options = {}) {
+    if (!container) return null;
+
+    const card = document.createElement("article");
+    card.className = "event-sound-card";
+    card.dataset.eventSoundCard = "true";
+
+    const header = document.createElement("div");
+    header.className = "event-sound-card-header";
+    const title = document.createElement("strong");
+    title.className = "event-sound-card-title";
+    title.textContent = "EVENT SOUND";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "event-sound-remove danger-outline";
+    remove.textContent = "Remove";
+    remove.title = "Remove this event sound assignment";
+    header.append(title, remove);
+
+    const controls = document.createElement("div");
+    controls.className = "event-sound-controls";
+
+    const soundLabel = document.createElement("label");
+    soundLabel.className = "event-sound-asset-field";
+    const soundText = document.createElement("span");
+    soundText.textContent = "Sound Effect";
+    const select = document.createElement("select");
+    select.dataset.audioSelect = "true";
+    select.dataset.audioPrefix = "sounds/";
+    soundLabel.append(soundText, select);
+
+    const volumeLabel = document.createElement("label");
+    volumeLabel.className = "event-sound-volume-field";
+    const volumeText = document.createElement("span");
+    volumeText.textContent = "Volume %";
+    const volume = document.createElement("input");
+    volume.type = "number";
+    volume.min = "0";
+    volume.max = "100";
+    volume.value = String(Math.round(Number(assignment.volume ?? 0.8) * 100));
+    volumeLabel.append(volumeText, volume);
+
+    controls.append(soundLabel, volumeLabel);
+
+    if (options.preview !== false) {
+      const preview = document.createElement("button");
+      preview.type = "button";
+      preview.className = "event-sound-preview";
+      preview.textContent = "▶ Preview";
+      controls.appendChild(preview);
+    }
+
+    const eventArea = document.createElement("div");
+    eventArea.className = "event-sound-events";
+    const selectedEvents = new Set(
+      (Array.isArray(assignment.events) ? assignment.events : []).filter((eventId) =>
+        ENC.COMBAT_EVENT_SOUND_EVENT_IDS.has(eventId),
+      ),
+    );
+
+    for (const group of ENC.COMBAT_EVENT_SOUND_GROUPS) {
+      const section = document.createElement("section");
+      section.className = "event-sound-group";
+      section.dataset.eventGroup = group.id;
+      const heading = document.createElement("strong");
+      heading.className = "event-sound-group-title";
+      heading.textContent = group.label;
+      const checkGrid = document.createElement("div");
+      checkGrid.className = "event-sound-check-grid";
+      for (const eventId of group.events) {
+        const event = ENC.getCombatEventSoundDefinition(eventId);
+        if (!event) continue;
+        checkGrid.appendChild(
+          this.createEventSoundCheckbox(event, selectedEvents.has(eventId)),
+        );
+      }
+      section.append(heading, checkGrid);
+      eventArea.appendChild(section);
+    }
+
+    card.append(header, controls, eventArea);
+    container.appendChild(card);
+    this.populateAudioSelect(select, assignment.asset || "");
+    this.renumberEventSoundCards(container);
+    return card;
+  },
+
+  renumberEventSoundCards(container) {
+    const cards = [...(container?.querySelectorAll?.("[data-event-sound-card]") || [])];
+    cards.forEach((card, index) => {
+      const title = card.querySelector(".event-sound-card-title");
+      if (title) title.textContent = `EVENT SOUND ${index + 1}`;
+      const remove = card.querySelector(".event-sound-remove");
+      if (remove) remove.disabled = cards.length <= 1;
+    });
+  },
+
+  eventSoundAssignmentFromCard(card) {
+    if (!card) return null;
+    const asset = card.querySelector("select[data-audio-select]")?.value || "";
+    const rawVolume = Number(card.querySelector('input[type="number"]')?.value ?? 80);
+    const volume = Math.min(1, Math.max(0, Number.isFinite(rawVolume) ? rawVolume / 100 : 0.8));
+    const events = [...card.querySelectorAll('input[type="checkbox"][data-combat-event]:checked')]
+      .map((input) => input.dataset.combatEvent)
+      .filter((eventId) => ENC.COMBAT_EVENT_SOUND_EVENT_IDS.has(eventId));
+    return { asset, volume, events };
+  },
+
+  collectEventSoundAssignments(containerId) {
+    const container = document.getElementById(containerId);
+    if (!container) return [];
+    return [...container.querySelectorAll("[data-event-sound-card]")]
+      .map((card) => this.eventSoundAssignmentFromCard(card))
+      .filter((assignment) => assignment?.asset && assignment.events.length);
+  },
+
+  collectEventSoundTriggers(containerId) {
+    return ENC.combatEventSoundTriggersFromAssignments(
+      this.collectEventSoundAssignments(containerId),
+    );
+  },
+
+  renderEventSoundCards(containerId, eventTriggers = {}, options = {}) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    container.innerHTML = "";
+    const assignments = ENC.groupCombatEventSoundAssignments(eventTriggers);
+    const cards = assignments.length ? assignments : [{ asset: "", volume: 0.8, events: [] }];
+    cards.slice(0, this.maxEventSoundCards).forEach((assignment) =>
+      this.createEventSoundCard(container, assignment, options),
+    );
+  },
+
+  enforceUniqueEventAssignment(container, changedInput) {
+    if (!container || !changedInput?.checked) return;
+    const eventId = changedInput.dataset.combatEvent;
+    if (!eventId) return;
+    for (const input of container.querySelectorAll(
+      `input[type="checkbox"][data-combat-event="${eventId}"]`,
+    )) {
+      if (input !== changedInput) input.checked = false;
+    }
+  },
+
+  bindEventSoundEditor(containerId, addButtonId, options = {}) {
+    const container = document.getElementById(containerId);
+    const addButton = document.getElementById(addButtonId);
+    if (!container) return;
+
+    addButton?.addEventListener("click", () => {
+      const cards = container.querySelectorAll("[data-event-sound-card]");
+      if (cards.length >= this.maxEventSoundCards) {
+        return ENC.app?.toast?.(`A maximum of ${this.maxEventSoundCards} event sounds can be configured.`);
+      }
+      this.createEventSoundCard(container, { asset: "", volume: 0.8, events: [] }, options);
+      options.onChange?.();
+    });
+
+    container.addEventListener("click", async (event) => {
+      const card = event.target.closest?.("[data-event-sound-card]");
+      if (!card) return;
+
+      if (event.target.closest?.(".event-sound-remove")) {
+        if (container.querySelectorAll("[data-event-sound-card]").length <= 1) return;
+        card.remove();
+        this.renumberEventSoundCards(container);
+        options.onChange?.();
+        return;
+      }
+
+      if (event.target.closest?.(".event-sound-preview")) {
+        const assignment = this.eventSoundAssignmentFromCard(card);
+        if (!assignment?.asset) return ENC.app?.toast?.("Choose a sound for this event assignment first.");
+        try {
+          await ENC.audio.playCue({
+            ...ENC.normalizeAudioTrack(
+              { name: "Combat Event Preview", asset: assignment.asset, volume: assignment.volume, loop: false },
+              { name: "Combat Event Preview", volume: 0.8 },
+            ),
+            loop: false,
+          });
+        } catch (error) {
+          ENC.app?.toast?.(error.message);
+        }
+      }
+    });
+
+    container.addEventListener("change", (event) => {
+      if (event.target.matches?.('input[type="checkbox"][data-combat-event]')) {
+        this.enforceUniqueEventAssignment(container, event.target);
+      }
+      options.onChange?.();
+    });
+    container.addEventListener("input", () => options.onChange?.());
   },
 
   collect() {
@@ -52,6 +288,7 @@ ENC.soundscapeUI = {
         music: this.trackFromRow("combatMusic", "Combat Music", 0.65, "continue"),
         ambience: combatAmbience,
       },
+      eventTriggers: this.collectEventSoundTriggers("combatEventSoundCards"),
       cues,
     });
   },
@@ -67,25 +304,8 @@ ENC.soundscapeUI = {
     if (combatVolume) combatVolume.value = Math.round(Number(track.combatVolume ?? 0.15) * 100);
   },
 
-  refreshAudioSelects() {
-    const audioItems = ENC.assets.byPrefix("sounds/");
-    for (const select of document.querySelectorAll("select[data-audio-select]")) {
-      const selected = select.value;
-      const prefix = select.dataset.audioPrefix || "sounds/";
-      select.innerHTML = '<option value="">— None —</option>';
-      for (const item of audioItems.filter((entry) => entry.category.startsWith(prefix))) {
-        const option = document.createElement("option");
-        option.value = item.url;
-        option.textContent = `${item.category.replace("sounds/", "")} / ${item.name}`;
-        select.appendChild(option);
-      }
-      if ([...select.options].some((option) => option.value === selected)) select.value = selected;
-    }
-  },
-
   render() {
     const soundscape = ENC.normalizeSoundscape(ENC.combat?.encounter?.soundscape);
-    this.refreshAudioSelects();
     const master = document.getElementById("soundscapeMasterVolume");
     const fade = document.getElementById("soundscapeFadeSeconds");
     const auto = document.getElementById("soundscapeAutoCombat");
@@ -99,6 +319,7 @@ ENC.soundscapeUI = {
     [1, 2, 3].forEach((index) => this.setTrackRow(`sceneAmb${index}`, soundscape.scene.ambience[index - 1] || {}, "duck"));
     this.setTrackRow("combatMusic", soundscape.combat.music, "continue");
     [1, 2].forEach((index) => this.setTrackRow(`combatAmb${index}`, soundscape.combat.ambience[index - 1] || {}, "continue"));
+    this.renderEventSoundCards("combatEventSoundCards", soundscape.eventTriggers, { preview: true });
 
     [1, 2, 3].forEach((index) => {
       const cue = soundscape.cues[index - 1] || {};
@@ -109,6 +330,19 @@ ENC.soundscapeUI = {
       if (asset) asset.value = cue.asset || "";
       if (volume) volume.value = Math.round(Number(cue.volume ?? 0.8) * 100);
     });
+    this.refreshAudioSelects();
+    // Reapply event assignments because refreshAudioSelects rebuilds options.
+    const assignments = ENC.groupCombatEventSoundAssignments(soundscape.eventTriggers);
+    const eventCards = [...document.querySelectorAll("#combatEventSoundCards [data-event-sound-card]")];
+    eventCards.forEach((card, index) => {
+      const assignment = assignments[index];
+      if (!assignment) return;
+      const select = card.querySelector("select[data-audio-select]");
+      if (select && [...select.options].some((option) => option.value === assignment.asset)) {
+        select.value = assignment.asset;
+      }
+    });
+
     this.renderStatus();
     ENC.encounterUI?.renderCues?.();
   },
@@ -155,6 +389,7 @@ ENC.soundscapeUI = {
     document.getElementById("previewCombatAudioBtn")?.addEventListener("click", () => this.previewCombat());
     document.getElementById("stopSoundscapeBtn")?.addEventListener("click", () => { ENC.audio.stopAll(); this.renderStatus(); });
     [1, 2, 3].forEach((index) => document.getElementById(`playCue${index}Btn`)?.addEventListener("click", () => this.playCue(index)));
+    this.bindEventSoundEditor("combatEventSoundCards", "addCombatEventSoundBtn", { preview: true });
 
     document.getElementById("soundscapeMasterVolume")?.addEventListener("input", (event) => ENC.audio.setMasterVolume(Number(event.target.value) / 100));
 

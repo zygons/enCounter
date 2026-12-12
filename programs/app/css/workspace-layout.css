@@ -773,10 +773,29 @@ body.theme-fantasy
   text-align: center;
 }
 
+/* Load / Resume button alignment */
 #encounterSection .encounter-load-menu > summary {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 34px;
   box-sizing: border-box;
   line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+  padding: 6px 22px;
+}
+
+/* Load / Resume dropdown indicator */
+#encounterSection .encounter-load-menu > summary::after {
+  content: "▾";
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  line-height: 1;
+  pointer-events: none;
 }
 
 /* Roster: separate scan information from secondary row actions. */

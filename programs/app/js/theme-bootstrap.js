@@ -5,7 +5,7 @@
  */
 
 (() => {
-  const allowedThemes = new Set(["original", "scifi", "fantasy"]);
+  const allowedThemes = new Set(["original", "scifi", "fantasy", "emerald"]);
   let theme = "scifi";
 
   try {
