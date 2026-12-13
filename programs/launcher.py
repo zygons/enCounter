@@ -302,7 +302,9 @@ def show_startup_error(message: str) -> None:
     write_startup_error(message)
     console_print(message)
 
-    if os.name == "nt":
+    # Headless launchers must report errors through the log/console, not
+    # block automated checks on a modal Windows dialog.
+    if os.name == "nt" and browser_launch_enabled():
         try:
             import ctypes
 
@@ -346,8 +348,8 @@ def loopback_port_is_bindable() -> bool:
         return False
 
 
-def probe_current_server(timeout: float = 0.8) -> str:
-    """Classify the loopback listener without redirects, proxies, or writes."""
+def probe_current_server(timeout: float = 0.8, *, allow_bind_probe: bool = True) -> str:
+    """Classify the listener; readiness observers must not claim its port."""
     conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=timeout)
     try:
         # Separate connect from request: a refusal after connecting is not a
@@ -357,6 +359,8 @@ def probe_current_server(timeout: float = 0.8) -> str:
         except OSError:
             # Only a connection-stage failure may fall back to a bind probe.
             # Never classify a connected but unrecognized HTTP service as free.
+            if not allow_bind_probe:
+                return "unrecognized"
             return "absent" if loopback_port_is_bindable() else "unrecognized"
         conn.request("GET", SERVER_STATUS_PATH, headers={"Accept": "application/json"})
         response = conn.getresponse()
@@ -386,7 +390,9 @@ def current_server_is_compatible(timeout: float = 0.8) -> bool:
 def wait_for_current_server(seconds: float = 10.0) -> bool:
     deadline = time.monotonic() + seconds
     while True:
-        state = probe_current_server()
+        # A Windows exclusive bind probe can race the starting server.
+        # Waiting is observation only; an absent listener is not success.
+        state = probe_current_server(allow_bind_probe=False)
         if state == "compatible":
             return True
         if state == "incompatible" or time.monotonic() >= deadline:
@@ -415,7 +421,7 @@ def startup_check_cli(mode: str) -> int:
         if wait_for_current_server():
             return 0
         console_print("The expected enCounter server did not become ready.")
-        console_print(server_conflict_message(probe_current_server()))
+        console_print(server_conflict_message(probe_current_server(allow_bind_probe=False)))
         return 11
     state = probe_current_server()
     if state == "compatible":

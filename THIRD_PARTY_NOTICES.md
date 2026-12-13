@@ -4,11 +4,11 @@ This file identifies notable third-party components or names associated with bui
 
 ## PyInstaller
 
-Windows and Linux standalone builds may be created using PyInstaller. PyInstaller is a separate project with its own license terms and bootloader exception. PyInstaller is a build dependency and is not the license for enCounter itself.
+Windows and Linux standalone builds may be created using PyInstaller. PyInstaller is a separate project with its own license terms and bootloader exception. PyInstaller is a build dependency and is not the license for enCounter itself. Its bundle exception permits distribution of generated application bundles under the application's chosen license, subject to the licenses of bundled dependencies. See https://pyinstaller.org/en/stable/license.html.
 
 ## Python
 
-Packaged standalone builds may include components of the Python runtime. Python is distributed under its own license terms by the Python Software Foundation and other contributors.
+Packaged standalone builds may include components of the Python runtime. Python is distributed under its own license terms by the Python Software Foundation and other contributors. See https://docs.python.org/3.12/license.html for Python 3.12 (the CI build series). Other runtime versions and bundled libraries have their own applicable notices. The actual runtime license and copyright notices must accompany distributed components as required; this overview is not a substitute for those notices.
 
 ## Node.js
 
@@ -24,7 +24,7 @@ enCounter can load user-provided images and data. User-added files are not autom
 
 ## D&D System Reference Document 5.1 and D&D 5e SRD API
 
-enCounter's optional D&D 5E Compendium provider can retrieve 2014 creature data from the D&D 5e SRD API maintained by the 5e-bits project. The provider uses the API's 2014 monster resource and filters the returned monster index locally in enCounter. Content originating from the D&D System Reference Document 5.1 is made available by Wizards of the Coast under the Creative Commons Attribution 4.0 International (CC BY 4.0) license.
+enCounter's optional D&D 5E Compendium provider can retrieve 2014 creature data from the D&D 5e SRD API maintained by the 5e-bits project. The provider uses the API's 2014 monster resource and filters the returned monster index locally in enCounter. Content originating from the D&D System Reference Document 5.1 (SRD 5.1), by Wizards of the Coast LLC, is used under the Creative Commons Attribution 4.0 International (CC BY 4.0) license. Retrieved creature records are adapted into enCounter's data model and displayed with its own interface; local copies may be modified by the user. This material is separate from enCounter's MIT-licensed source code.
 
 SRD source: https://www.dndbeyond.com/srd
 

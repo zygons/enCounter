@@ -1,6 +1,6 @@
 # enCounter 0.4.0-alpha.1 — Alpha 4 Release Notes
 
-**Status:** Draft — development checkpoint, not yet published
+**Status:** Release candidate — automated build verification complete; not yet published
 **Release date:** TBD
 **License:** MIT
 **Target platforms:** Windows portable and Linux portable (architecture-specific)
@@ -30,6 +30,12 @@ Alpha 4 builds on the Run / Prepare workspace introduced in Alpha 3. It adds aut
 - Strengthen localhost request validation, directory/static file restrictions and literal-text rendering of user content.
 - Improve launcher compatibility checks using application version, server protocol and installation identity; refuse incompatible instances without forcing them to terminate. Improve Windows port detection.
 
+## Portable build and distribution improvements
+
+- Run the complete JavaScript and Python regression suites on Windows and Linux before building release packages.
+- Verify all 20 theme artwork files and their integrity, matching release versions, bundled User Guide, archive contents and exclusion of user assets and runtime backups.
+- Generate and verify portable SHA-256 checksum files using ASCII and LF line endings, compatible with Git Bash and Linux.
+
 ## Upgrading from Alpha 3
 
 1. In your existing build, finish saves and use **Prepare → Data & Tools → Export Everything**. Keep the JSON outside the installation folder.
@@ -42,11 +48,14 @@ IndexedDB and backup schema remain version 3. Do not clear browser site data as 
 
 ## Verification and known limitations
 
-- Development test baseline: 304 JavaScript tests and 58 Python tests; final CI results, Windows and Linux portable results and release date will be recorded after verification.
+- Automated test suite: 304 JavaScript tests and 69 Python tests (373 total), all passed in the Linux source-test environment. The Windows/Linux regression matrix and both portable build jobs succeeded on GitHub Actions at candidate commit `51bb2b3`. Individual CI pass/skip totals were not independently inspected.
+- Local Windows portable build, SHA-256 verification and interactive acceptance testing passed, as reported by the maintainer. Native Linux portable packaging and executable smoke testing passed in CI. Full interactive Linux desktop and audio testing has not been performed.
+- Seven historical schema-3 backups from an August 2026 development build (`3.0.0`) passed the JavaScript import/normalization harness and Python disk-backup validator. This does not establish compatibility with every historical Alpha release or replace a live IndexedDB restore check.
+- The User Guide includes labeled offline illustrative captures and older timer examples; exact live screenshots and rights to any included demonstration media should be reviewed before distribution.
 - Windows symbolic-link testing may skip if the required privilege is unavailable.
 - Exclusive DM Console protection applies within the same browser profile and origin, not across different browsers/profiles/addresses. A current browser with Web Locks support is required.
 - The server remains local-only at `127.0.0.1`; the Player Display is intended for a second screen on the same machine, not remote network clients.
 - JSON exports do not include media files. Keep separate media backups. The D&D 5E Compendium does not import remote creature artwork; uncached requests require internet access.
 - Alpha software: back up important data before upgrading and report reproducible defects with version, platform and browser information.
 
-See the bundled User Guide, `README.md`, and `CHANGELOG.md` for additional information. This draft must be finalized before tagging and publishing the release.
+See the bundled User Guide, `README.md`, and `CHANGELOG.md` for additional information. Confirm the release date, final artifact license notices and documentation review before tagging and publishing.

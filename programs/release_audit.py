@@ -15,6 +15,8 @@ import os
 import sys
 from pathlib import Path, PurePosixPath
 
+import runtime_licenses
+
 
 SOURCE_ROOT = Path(__file__).resolve().parent.parent
 THEME_ART = tuple(
@@ -93,6 +95,7 @@ def audit_release(root: Path, platform: str) -> None:
         "assets/branding/favicon.png",
         "assets/branding/enCounter-icon.ico",
         "docs/VERSION.txt",
+        "docs/PORTABLE_RUNTIME_LICENSES.md",
         f"docs/RELEASE_NOTES_{version}.md",
         "docs/enCounter User Guide.pdf",
         "enCounter User Guide.pdf",
@@ -112,7 +115,7 @@ def audit_release(root: Path, platform: str) -> None:
     if missing:
         fail("Release is missing required files: " + ", ".join(missing))
 
-    for relative in (*THEME_ART, "docs/VERSION.txt", f"docs/RELEASE_NOTES_{version}.md", "docs/enCounter User Guide.pdf"):
+    for relative in (*THEME_ART, "docs/VERSION.txt", "docs/PORTABLE_RUNTIME_LICENSES.md", f"docs/RELEASE_NOTES_{version}.md", "docs/enCounter User Guide.pdf"):
         path = root / relative
         if path.is_symlink() or path.read_bytes() != (SOURCE_ROOT / relative).read_bytes():
             fail(f"Packaged file differs from source: {relative}")
@@ -150,6 +153,11 @@ def audit_release(root: Path, platform: str) -> None:
             + ", ".join(str(path.relative_to(root)) for path in leaked_assets[:20])
         )
 
+    try:
+        runtime_licenses.audit(root, platform)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        fail(f"Runtime license audit failed: {exc}")
+
     print(f"Release audit passed: {root}")
     print(f"Platform: {platform}")
     print(f"Required theme artwork files: {len(THEME_ART)}")
@@ -160,19 +168,20 @@ def audit_release(root: Path, platform: str) -> None:
 def audit_archive(root: Path, archive: Path, platform: str) -> None:
     """Verify the packaged artwork/docs and reject leaked runtime assets in the actual archive."""
     version = source_version()
-    checked = set(BRANDING_FILES) | {"docs/VERSION.txt", f"docs/RELEASE_NOTES_{version}.md",
+    checked = set(BRANDING_FILES) | {"docs/VERSION.txt", "docs/PORTABLE_RUNTIME_LICENSES.md", f"docs/RELEASE_NOTES_{version}.md",
                                "docs/enCounter User Guide.pdf", "enCounter User Guide.pdf",
                                "programs/app/index.html", "programs/app/display.html",
                                "programs/app/js/theme-bootstrap.js", "LICENSE", "README.md", "CHANGELOG.md",
                                "AI_ASSISTANCE.md", "PRIVACY.md", "THIRD_PARTY_NOTICES.md",
                                "enCounter.exe" if platform == "windows" else "enCounter"}
+    try:
+        checked.update(runtime_licenses.audit(root, platform))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        fail(f"Runtime license audit failed: {exc}")
     found = set()
     seen = set()
 
     def inspect(name, is_dir, is_regular, read):
-        # Older Windows ZIP tools can emit backslash separators.
-        if platform == "windows":
-            name = name.replace("\\", "/")
         path = PurePosixPath(name)
         if path.is_absolute() or ".." in path.parts or "\\" in name or not path.parts or path.parts[0] != root.name:
             fail(f"Unexpected archive path: {name}")
@@ -186,6 +195,8 @@ def audit_archive(root: Path, archive: Path, platform: str) -> None:
             fail(f"Archive contains runtime/user content: {relative}")
         if relative.split("/", 1)[0] in {".git", "tests", "build", "dist", "release"}:
             fail(f"Archive contains development-only content: {relative}")
+        if (relative.startswith(("licenses/", "_internal/")) and relative not in checked):
+            fail(f"Unexpected archived runtime/notice file: {relative}")
         if relative in checked:
             if not is_regular or read() != (root / relative).read_bytes():
                 fail(f"Archive file differs from audited folder: {relative}")
@@ -194,9 +205,13 @@ def audit_archive(root: Path, archive: Path, platform: str) -> None:
     if platform == "windows":
         with zipfile.ZipFile(archive) as package:
             for member in package.infolist():
+                # ZipInfo.filename normalizes separators on Windows. Audit the
+                # original central-directory name before using normalized paths.
+                if member.orig_filename != member.filename or "\x00" in member.orig_filename:
+                    fail(f"Unexpected archive path: {member.orig_filename!r}")
                 is_link = (member.external_attr >> 16) & 0o170000 == 0o120000
-                is_dir = member.is_dir() or member.filename.endswith("\\")
-                inspect(member.filename, is_dir, not is_dir and not is_link,
+                is_dir = member.is_dir()
+                inspect(member.orig_filename, is_dir, not is_dir and not is_link,
                         lambda: package.read(member))
     else:
         with tarfile.open(archive, "r:gz") as package:
@@ -206,6 +221,22 @@ def audit_archive(root: Path, archive: Path, platform: str) -> None:
     if checked - found:
         fail("Archive missing required files: " + ", ".join(sorted(checked - found)))
     print(f"Archive audit passed: {archive.name}")
+
+
+def create_zip(root: Path, archive: Path) -> None:
+    """Create a portable ZIP with POSIX member names, including empty folders."""
+    root = root.resolve()
+    if not root.is_dir() or archive.resolve().is_relative_to(root):
+        fail("Invalid ZIP source or destination.")
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as package:
+        for path in [root, *sorted(root.rglob("*"))]:
+            if path.is_symlink():
+                fail(f"ZIP input contains a symbolic link: {path.name}")
+            name = path.relative_to(root.parent).as_posix()
+            if "\\" in name:
+                fail(f"Invalid ZIP member name: {name}")
+            package.write(path, name)
+    print(f"Portable ZIP created: {archive.name}")
 
 
 def checksum_bytes(archive: Path) -> bytes:
@@ -236,10 +267,13 @@ def main() -> None:
     parser.add_argument("--check-source", action="store_true")
     parser.add_argument("--check-server", metavar="URL")
     checksum_group = parser.add_mutually_exclusive_group()
+    checksum_group.add_argument("--create-zip", nargs=2, type=Path, metavar=("FOLDER", "ZIP"))
     checksum_group.add_argument("--write-checksum", nargs=2, type=Path, metavar=("ARCHIVE", "CHECKSUM"))
     checksum_group.add_argument("--check-checksum", nargs=2, type=Path, metavar=("ARCHIVE", "CHECKSUM"))
     args = parser.parse_args()
-    if args.write_checksum:
+    if args.create_zip:
+        create_zip(*args.create_zip)
+    elif args.write_checksum:
         write_checksum(*args.write_checksum)
     elif args.check_checksum:
         check_checksum(*args.check_checksum)

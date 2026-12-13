@@ -1492,6 +1492,24 @@
   min-width: 0;
 }
 
+/* The configuration card is not a shared .panel: give it its own
+   inset and real border in every DM theme, just like the preview. */
+#timerSection .timer-controls {
+  padding: clamp(12px, 1.2vw, 20px);
+  border: 1px solid var(--timer-panel-border);
+}
+
+#timerSection .timer-controls > .hint:last-child {
+  margin-bottom: 0;
+}
+
+/* Allow the existing three-action layout to shrink inside the card. */
+@media (min-width: 1101px) {
+  #timerSection .timer-primary-controls .timer-actions {
+    grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 0.7fr));
+  }
+}
+
 /* ============================================================
    TIMER PREVIEW
    ============================================================ */

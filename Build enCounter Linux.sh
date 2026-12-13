@@ -42,6 +42,7 @@ fi
 for required in \
   programs/launcher.py \
   programs/release_audit.py \
+  programs/runtime_licenses.py \
   programs/app/index.html \
   programs/app/display.html \
   programs/app/js/theme-bootstrap.js \
@@ -121,6 +122,9 @@ find "${RELEASE_DIR}/data/cache/compendium" -mindepth 1 -delete
 rm -f "${RELEASE_DIR}/data/enCounter-startup-error.log"
 
 chmod +x "${RELEASE_DIR}/enCounter"
+
+echo "Collecting runtime license notices..."
+python3 programs/runtime_licenses.py "${RELEASE_DIR}" --platform linux
 
 echo "Auditing portable release contents..."
 python3 programs/release_audit.py "${RELEASE_DIR}" --platform linux

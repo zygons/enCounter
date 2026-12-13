@@ -28,12 +28,16 @@ All notable changes to enCounter will be documented here.
 - Strengthen localhost Host/Origin checks, cross-site write protection, static file restrictions and safe rendering of user-supplied values.
 - Verify application version, server protocol and installation identity at startup; reject incompatible running servers without forced termination and improve Windows port detection.
 - Align application version, executable metadata and browser cache identifiers with Alpha 4.
+- Run JavaScript and Python regression suites on both Windows and Linux before portable packaging.
+- Audit all 20 theme artwork files, version references, bundled documentation and compressed package contents; reject unexpected user assets and runtime data.
+- Generate cross-platform ASCII/LF SHA-256 checksum files and verify package integrity; reject incorrect checksum formatting.
 
 #### Compatibility and verification
 
 - IndexedDB and backup schema remain version 3; export data and copy local media separately before upgrading.
-- Development regression suite: 304 JavaScript tests and 58 Python tests planned for this checkpoint; verify results on each target platform. Separate browser integration checks also exist.
-- Updated Alpha 4 User Guide and workflow documentation. Final screenshots, release verification, CI integration and portable-build verification remain pending.
+- Regression suite: 304 JavaScript tests and 69 Python tests (373 total) passed in the Linux source-test environment. The Windows/Linux CI matrix and both portable build jobs succeeded at candidate commit `51bb2b3`; exact CI pass/skip counts are not recorded here. The Windows symbolic-link test may skip if privileges are unavailable.
+- Local Windows portable installation, acceptance testing and direct SHA-256 verification passed. Native Linux automated packaging and executable smoke testing passed in CI; full interactive Linux desktop/audio testing remains unverified.
+- Updated Alpha 4 User Guide and workflow documentation. Guide figures include labeled illustrative captures and older timer references. Final media-rights and bundled-runtime license review remain pending before publication.
 
 ## 0.3.0-alpha.1 - 2026-11-08
 

@@ -14,6 +14,8 @@ The current Alpha launcher binds its local web server to `127.0.0.1`. enCounter 
 
 The local HTTP server restricts browser-accessible files to enCounter application resources, public legal/documentation files, and supported asset types. Runtime backup files under `data/` and development/build source files are not intentionally exposed through the local HTTP server.
 
+The optional D&D 5E Compendium can contact the third-party D&D 5e SRD API at `https://www.dnd5eapi.co/` when retrieving the creature index or an individual creature record. Search filtering is performed locally. These requests do not include encounter or Library records; the service may receive ordinary network request metadata, such as the source IP address. Previously cached data may be used when available.
+
 Browser, operating-system, security software, and third-party services used by the user are outside enCounter's control and may have their own privacy behavior.
 
 ## AI development disclosure

@@ -391,8 +391,10 @@ jobs:
       - name: Verify downloaded release checksums
         run: |
           python3 - <<'PY'
-          import hashlib
           from pathlib import Path
+          import sys
+          sys.path.insert(0, "programs")
+          from release_audit import check_checksum
 
           root = Path('release-assets')
           checksum_files = sorted(root.glob('*.sha256.txt'))
@@ -400,16 +402,12 @@ jobs:
               raise SystemExit('Expected Windows and Linux checksum files.')
 
           for checksum_path in checksum_files:
-              line = checksum_path.read_text(encoding='ascii').strip().replace('\r', '')
-              expected, filename = line.split(None, 1)
-              filename = filename.strip().lstrip('*')
-              target = root / filename
+              filename = checksum_path.name.removesuffix('.sha256.txt')
+              suffix = '.zip' if filename.endswith('-Windows-Portable') else '.tar.gz'
+              target = root / (filename + suffix)
               if not target.is_file():
                   raise SystemExit(f'Missing release asset referenced by {checksum_path.name}: {filename}')
-              actual = hashlib.sha256(target.read_bytes()).hexdigest()
-              if actual.lower() != expected.lower():
-                  raise SystemExit(f'Checksum mismatch for {filename}')
-              print(f'Checksum OK: {filename}')
+              check_checksum(target, checksum_path)
           PY
 
       - name: Verify User Guide

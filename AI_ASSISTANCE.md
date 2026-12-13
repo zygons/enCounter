@@ -1,6 +1,6 @@
 # AI Assistance Disclosure
 
-enCounter has been developed with assistance from generative AI tools. AI assistance has been used for tasks including code drafting, debugging, documentation, project organization, testing suggestions, release preparation, and review suggestions.
+enCounter has been developed with assistance from generative AI tools. AI assistance has been used for tasks including code drafting, debugging, documentation, project organization, testing suggestions, release preparation, graphical theme artwork, illustrative documentation captures, and review suggestions.
 
 ## Human responsibility
 

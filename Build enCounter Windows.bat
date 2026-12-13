@@ -70,6 +70,7 @@ if not exist "assets\branding\enCounter-icon.ico" (
 for %%F in (
     "programs\launcher.py"
     "programs\release_audit.py"
+    "programs\runtime_licenses.py"
     "programs\app\index.html"
     "programs\app\display.html"
     "programs\app\js\theme-bootstrap.js"
@@ -163,6 +164,14 @@ del /q "%RELEASE_DIR%\data\cache\compendium\*" >nul 2>nul
 del /q "%RELEASE_DIR%\data\enCounter-startup-error.log" >nul 2>nul
 
 echo.
+echo Collecting runtime license notices...
+%PYTHON_CMD% "programs\runtime_licenses.py" "%RELEASE_DIR%" --platform windows
+if errorlevel 1 (
+    echo ERROR: Runtime license collection failed.
+    if not defined CI pause
+    exit /b 1
+)
+
 echo Auditing portable release contents...
 %PYTHON_CMD% "programs\release_audit.py" "%RELEASE_DIR%" --platform windows
 if errorlevel 1 (
@@ -174,8 +183,7 @@ if errorlevel 1 (
 
 echo.
 echo Creating ZIP package...
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "Compress-Archive -Path '%RELEASE_DIR%' -DestinationPath '%RELEASE_ZIP%' -Force"
+%PYTHON_CMD% "programs\release_audit.py" --create-zip "%RELEASE_DIR%" "%RELEASE_ZIP%"
 
 if errorlevel 1 (
     echo ERROR: Portable ZIP creation failed.

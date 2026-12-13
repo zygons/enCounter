@@ -80,3 +80,15 @@ test("Fantasy Prepare pages own shared navigation, empty states, library, assets
   }
   assert.match(css, /body\.theme-fantasy input\[type="file"\]::file-selector-button/);
 });
+
+
+test("DM Timer configuration has its own inset and border across themes", () => {
+  const css = read("programs/app/css/timer.css");
+  const html = read("programs/app/index.html");
+  assert.match(html, /id="timerSection"[\s\S]*?class="timer-controls"/);
+  const rule = css.match(/#timerSection \.timer-controls\s*\{([^}]*)\}/);
+  assert.ok(rule, "DM-only configuration card rule is present");
+  assert.match(rule[1], /padding:\s*clamp\(12px, 1\.2vw, 20px\)/);
+  assert.match(rule[1], /border:\s*1px solid var\(--timer-panel-border\)/);
+  assert.match(css, /#timerSection \.timer-primary-controls \.timer-actions\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1\.5fr\)/);
+});

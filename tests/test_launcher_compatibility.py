@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SOURCE = Path(__file__).resolve().parents[1] / 'programs' / 'launcher.py'
 
@@ -130,6 +130,31 @@ class LauncherCompatibility(unittest.TestCase):
         with patch.object(self.launcher, 'probe_current_server', return_value='incompatible'):
             self.assertFalse(self.launcher.wait_for_current_server(seconds=2))
 
+    def test_readiness_wait_never_claims_starting_server_port(self):
+        for error in (TimeoutError, ConnectionRefusedError):
+            with self.subTest(error=error), patch.object(
+                    http.client.HTTPConnection, 'connect', side_effect=error), patch.object(
+                    self.launcher, 'loopback_port_is_bindable', return_value=True) as bind_probe:
+                self.assertFalse(self.launcher.wait_for_current_server(seconds=0))
+                bind_probe.assert_not_called()
+
+    def test_wait_cli_failure_diagnostics_never_claim_port(self):
+        with patch.object(self.launcher, 'wait_for_current_server', return_value=False), patch.object(
+                http.client.HTTPConnection, 'connect', side_effect=TimeoutError), patch.object(
+                self.launcher, 'loopback_port_is_bindable', return_value=True) as bind_probe:
+            self.assertEqual(self.launcher.startup_check_cli('--wait-for-server'), 11)
+            bind_probe.assert_not_called()
+
+    def test_headless_windows_startup_error_does_not_open_modal(self):
+        ctypes = Mock()
+        with patch.dict(sys.modules, {'ctypes': ctypes}), patch.dict(
+                os.environ, {'ENCOUNTER_NO_BROWSER': '1'}), patch.object(
+                self.launcher.os, 'name', 'nt'), patch.object(
+                self.launcher, 'write_startup_error') as log:
+            self.launcher.show_startup_error('startup failed')
+            log.assert_called_once_with('startup failed')
+            ctypes.windll.user32.MessageBoxW.assert_not_called()
+
     def test_connect_timeout_with_bindable_port_is_available(self):
         # Model Windows timing out before reporting connection refusal.
         with socket.socket() as sock:
@@ -172,26 +197,41 @@ class LauncherCompatibility(unittest.TestCase):
             return subprocess.run(args, env=env, capture_output=True, text=True, timeout=15)
         result = run(first+['--check-server'])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        process = subprocess.Popen(first, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            self.assertEqual(run(first+['--wait-for-server']).returncode,0)
-            self.assertEqual(run(first+['--check-server']).returncode,10)
-            self.assertEqual(run(first).returncode,0)
-            self.assertEqual(run(second+['--check-server']).returncode,11)
-            self.assertEqual(run(second+['--wait-for-server']).returncode,11)
-            self.assertIsNone(process.poll())
-            self.assertFalse((self.root/'two/data').exists())
-            conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+        log_path = self.root / 'first-process.log'
+        with log_path.open('wb') as log:
+            process = subprocess.Popen([first[0], '-u', first[1]], env=env,
+                                       stdout=log, stderr=subprocess.STDOUT)
+            def diagnostics(result):
+                startup_error = self.root / 'one/data/enCounter-startup-error.log'
+                error_text = startup_error.read_text(encoding='utf-8', errors='replace') if startup_error.exists() else '(none)'
+                return (f"port={port}; server exit={process.poll()}; command={result.args}\n"
+                        f"stdout={result.stdout}\nstderr={result.stderr}\n"
+                        f"server output:\n{log_path.read_text(encoding='utf-8', errors='replace')}\n"
+                        f"startup error:\n{error_text}")
+            def expect(args, code):
+                result = run(args)
+                if result.returncode != code:
+                    self.assertEqual(result.returncode, code, diagnostics(result))
             try:
-                conn.request('POST','/api/shutdown', body=b'')
-                res=conn.getresponse(); self.assertEqual(res.status,200);res.read()
+                expect(first+['--wait-for-server'], 0)
+                expect(first+['--check-server'], 10)
+                expect(first, 0)
+                expect(second+['--check-server'], 11)
+                expect(second+['--wait-for-server'], 11)
+                self.assertIsNone(process.poll())
+                self.assertFalse((self.root/'two/data').exists())
+                conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+                try:
+                    conn.request('POST','/api/shutdown', body=b'')
+                    res=conn.getresponse(); self.assertEqual(res.status,200);res.read()
+                finally:
+                    conn.close()
+                self.assertEqual(process.wait(timeout=5),0)
             finally:
-                conn.close()
-            self.assertEqual(process.wait(timeout=5),0)
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                process.wait(timeout=5)
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=5)
+
 
 
 if __name__ == '__main__':
