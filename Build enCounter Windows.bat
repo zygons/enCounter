@@ -178,14 +178,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "Compress-Archive -Path '%RELEASE_DIR%' -DestinationPath '%RELEASE_ZIP%' -Force"
 
 if errorlevel 1 (
-    echo WARNING: Portable folder was created, but ZIP creation failed.
-    echo Folder: %RELEASE_DIR%
-) else (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-      "$h=(Get-FileHash -Algorithm SHA256 '%RELEASE_ZIP%').Hash.ToLower(); Set-Content -Encoding ASCII '%RELEASE_SHA%' ($h + '  %RELEASE_NAME%.zip')"
-    echo ZIP: %RELEASE_ZIP%
-    echo SHA-256: %RELEASE_SHA%
+    echo ERROR: Portable ZIP creation failed.
+    if not defined CI pause
+    exit /b 1
 )
+
+%PYTHON_CMD% "programs\release_audit.py" "%RELEASE_DIR%" --platform windows --archive "%RELEASE_ZIP%"
+if errorlevel 1 (
+    echo ERROR: Portable ZIP audit failed.
+    if not defined CI pause
+    exit /b 1
+)
+
+%PYTHON_CMD% "programs\release_audit.py" --write-checksum "%RELEASE_ZIP%" "%RELEASE_SHA%"
+if errorlevel 1 (
+    echo ERROR: Portable ZIP checksum creation failed.
+    if not defined CI pause
+    exit /b 1
+)
+echo ZIP: %RELEASE_ZIP%
+echo SHA-256: %RELEASE_SHA%
 
 echo.
 echo ==========================================

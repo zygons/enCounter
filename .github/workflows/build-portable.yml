@@ -20,8 +20,12 @@ jobs:
   # ============================================================
 
   test:
-    name: Run core and launcher tests
-    runs-on: ubuntu-22.04
+    name: Regression tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
     timeout-minutes: 15
 
     steps:
@@ -44,12 +48,23 @@ jobs:
       - name: Run JavaScript regression suite
         run: node --test tests/*.test.js
 
-      - name: Check Python and shell syntax
+      - name: Run Python regression suite
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Check Python syntax
+        run: python -m compileall -q programs tests
+
+      - name: Check Linux shell syntax
+        if: runner.os == 'Linux'
         run: |
-          python3 -m py_compile programs/launcher.py programs/release_audit.py
-          bash -n "Build enCounter Linux.sh" "Start enCounter.sh"
+          bash -n "Build enCounter Linux.sh"
+          bash -n "Start enCounter.sh"
+
+      - name: Verify release tag matches source version
+        run: python programs/release_audit.py --check-source
 
       - name: Smoke-test hardened local source server
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -81,6 +96,8 @@ jobs:
           assert payload['ok'] is True
           assert payload['proxyVersion'] == '3.1.12.4'
           PY
+
+          python3 programs/release_audit.py --check-server "http://127.0.0.1:${ENCOUNTER_PORT}"
 
           curl --fail --silent --show-error --head \
             "http://127.0.0.1:${ENCOUNTER_PORT}/programs/app/index.html" \
@@ -161,13 +178,11 @@ jobs:
             throw "Windows portable release folder, ZIP, or checksum was not created."
           }
 
-          python programs/release_audit.py $releaseDir.FullName --platform windows
+          python programs/release_audit.py $releaseDir.FullName --platform windows --archive $zip.FullName
+          if ($LASTEXITCODE -ne 0) { throw "Windows release audit failed." }
 
-          $expected = ((Get-Content $sha.FullName -Raw).Trim() -split '\s+')[0].ToLower()
-          $actual = (Get-FileHash -Algorithm SHA256 $zip.FullName).Hash.ToLower()
-          if ($expected -ne $actual) {
-            throw "Windows ZIP checksum mismatch. Expected $expected; got $actual."
-          }
+          python programs/release_audit.py --check-checksum $zip.FullName $sha.FullName
+          if ($LASTEXITCODE -ne 0) { throw "Windows ZIP checksum or format validation failed." }
 
       - name: Smoke-test Windows portable executable
         shell: powershell
@@ -194,6 +209,9 @@ jobs:
             if (-not $status -or $status.proxyVersion -ne "3.1.12.4") {
               throw "Packaged Windows server did not report the expected proxy version."
             }
+
+            python programs/release_audit.py --check-server "http://127.0.0.1:5511"
+            if ($LASTEXITCODE -ne 0) { throw "Windows server version or artwork check failed." }
 
             # A duplicate launch should reuse the current server and exit cleanly.
             $duplicate = Start-Process -FilePath $exe -WorkingDirectory $releaseDir.FullName -PassThru
@@ -274,7 +292,7 @@ jobs:
           test -n "${archive}" && test -f "${archive}"
           test -n "${checksum}" && test -f "${checksum}"
 
-          python3 programs/release_audit.py "${release_dir}" --platform linux
+          python3 programs/release_audit.py "${release_dir}" --platform linux --archive "${archive}"
           (cd release && sha256sum -c "$(basename "${checksum}")")
 
           echo "Linux build baseline:"
@@ -315,6 +333,8 @@ jobs:
           assert payload['ok'] is True
           assert payload['proxyVersion'] == '3.1.12.4'
           PY
+
+          python3 programs/release_audit.py --check-server "http://127.0.0.1:${ENCOUNTER_PORT}"
 
           # Duplicate launch should reuse the running portable server and exit 0.
           "${exe}"

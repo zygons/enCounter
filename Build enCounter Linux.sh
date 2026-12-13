@@ -127,6 +127,7 @@ python3 programs/release_audit.py "${RELEASE_DIR}" --platform linux
 
 echo "Creating tar.gz package..."
 tar -C "${RELEASE_ROOT}" -czf "${RELEASE_TAR}" "${RELEASE_NAME}"
+python3 programs/release_audit.py "${RELEASE_DIR}" --platform linux --archive "${RELEASE_TAR}"
 sha256sum "${RELEASE_TAR}" | sed "s#${RELEASE_ROOT}/##" > "${RELEASE_SHA}"
 
 echo
