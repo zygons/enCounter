@@ -26,6 +26,13 @@ THEME_ART = tuple(
     for part in ("banner.webp", "corner-tl.png", "corner-tr.png", "corner-bl.png", "corner-br.png")
 )
 
+PRIVATE_REVIEW_FILES = frozenset({
+    'encounter-windows-runtime-agreement-review-draft.md',
+    'windows-runtime-agreement-review-v1.txt',
+    'windows-binary-distributor-terms-review.md',
+    'encounter-alpha4-private-licensing-review.md',
+})
+
 BRANDING_FILES = frozenset(THEME_ART) | {
     "assets/branding/enCounter-logo.png", "assets/branding/enCounter-icon.png",
     "assets/branding/enCounter-icon.ico", "assets/branding/favicon.png",
@@ -59,6 +66,7 @@ def check_source(root: Path = SOURCE_ROOT) -> None:
             fail(f"Invalid theme artwork signature: {relative}")
     try:
         runtime_licenses.approved_source_notice(root)
+        acceptance.private_candidate_notice(root)
     except (OSError, ValueError, TypeError) as exc:
         fail(f"Windows agreement source audit failed: {exc}")
     print(f"Source audit passed: {version}; {len(THEME_ART)} theme artwork files.")
@@ -130,7 +138,7 @@ def audit_release(root: Path, platform: str) -> None:
     if platform == "linux" and not os.access(root / executable, os.X_OK):
         fail("Linux executable is not marked executable.")
 
-    if any(path.name.casefold() == "encounter-windows-runtime-agreement-review-draft.md"
+    if any(path.name.casefold() in PRIVATE_REVIEW_FILES
            for path in root.rglob("*")):
         fail("Release contains the unapproved Windows runtime agreement review draft.")
 
@@ -139,6 +147,10 @@ def audit_release(root: Path, platform: str) -> None:
             if (platform != "windows" or acceptance.APPROVED_AGREEMENT is None
                     or path.relative_to(root).as_posix() != "licenses/" + acceptance.AGREEMENT_FILENAME):
                 fail("Unapproved or misplaced Windows runtime agreement.")
+        if path.name.casefold() == acceptance.PRIVATE_CANDIDATE_FILENAME.casefold():
+            if (platform != "windows" or acceptance.PRIVATE_CANDIDATE_AGREEMENT is None
+                    or path.relative_to(root).as_posix() != "licenses/" + acceptance.PRIVATE_CANDIDATE_FILENAME):
+                fail("Unexpected or misplaced private candidate agreement.")
         if path.name.casefold() == "acceptance.json":
             fail("Release contains a private acceptance record.")
 
@@ -210,12 +222,16 @@ def audit_archive(root: Path, archive: Path, platform: str) -> None:
         seen.add(relative)
         if relative == "data" or relative.startswith("data/") or (relative.startswith("assets/") and relative not in BRANDING_FILES):
             fail(f"Archive contains runtime/user content: {relative}")
-        if path.name.casefold() == "encounter-windows-runtime-agreement-review-draft.md":
+        if path.name.casefold() in PRIVATE_REVIEW_FILES:
             fail(f"Archive contains the unapproved Windows runtime agreement review draft: {relative}")
         if path.name.casefold() == acceptance.AGREEMENT_FILENAME.casefold():
             if (platform != "windows" or acceptance.APPROVED_AGREEMENT is None
                     or relative != "licenses/" + acceptance.AGREEMENT_FILENAME):
                 fail(f"Unapproved or misplaced archived Windows runtime agreement: {relative}")
+        if path.name.casefold() == acceptance.PRIVATE_CANDIDATE_FILENAME.casefold():
+            if (platform != "windows" or acceptance.PRIVATE_CANDIDATE_AGREEMENT is None
+                    or relative != "licenses/" + acceptance.PRIVATE_CANDIDATE_FILENAME):
+                fail(f"Unexpected or misplaced archived private candidate agreement: {relative}")
         if path.name.casefold() == "acceptance.json":
             fail(f"Archive contains a private acceptance record: {relative}")
         if relative.split("/", 1)[0] in {".git", "tests", "build", "dist", "release"}:

@@ -145,6 +145,9 @@ class RuntimeStartupPreview(unittest.TestCase):
 
 class RuntimeProductionGate(unittest.TestCase):
     def setUp(self):
+        candidate = patch.object(acceptance, 'PRIVATE_CANDIDATE_AGREEMENT', None)
+        candidate.start()
+        self.addCleanup(candidate.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / 'portable'
@@ -210,11 +213,19 @@ class RuntimeProductionGate(unittest.TestCase):
             self.gate()
 
     def test_draft_cannot_be_used_as_production_text(self):
-        raw = self.raw + b' REVIEW DRAFT'
-        self.agreement.write_bytes(raw)
-        with patch.object(acceptance, 'APPROVED_AGREEMENT', ('test-1', hashlib.sha256(raw).hexdigest())):
-            with self.assertRaisesRegex(ValueError, 'not valid production text'):
-                self.gate()
+        for marker in (b' REVIEW DRAFT', b' REVIEW COPY ONLY', b' NOT IN FORCE OR APPROVED FOR DISTRIBUTION'):
+            raw = self.raw + marker
+            self.agreement.write_bytes(raw)
+            with self.subTest(marker=marker), patch.object(acceptance, 'APPROVED_AGREEMENT', ('test-1', hashlib.sha256(raw).hexdigest())):
+                with self.assertRaisesRegex(ValueError, 'not valid production text'):
+                    self.gate()
+
+    def test_production_normal_dispatch_uses_production_dialog(self):
+        with patch.object(acceptance, 'show_production_dialog', return_value=True) as dialog:
+            self.assertEqual(acceptance.run_windows_startup([], self.root, interactive=True, localappdata=str(self.local)), 'accepted')
+            dialog.assert_called_once_with(self.raw.decode())
+            self.assertEqual(acceptance.run_windows_startup([], self.root, interactive=True, localappdata=str(self.local)), 'already-accepted')
+            dialog.assert_called_once()
 
     def test_no_cli_or_headless_bypass_even_with_record(self):
         self.gate()
@@ -247,6 +258,66 @@ class RuntimeProductionGate(unittest.TestCase):
             self.gate(prompt=changed)
         self.assertFalse(self.state.exists())
 
+
+class RuntimePrivateCandidate(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / 'portable'
+        self.local = Path(temp.name) / 'local'
+        self.agreement = self.root / 'licenses' / acceptance.PRIVATE_CANDIDATE_FILENAME
+        self.agreement.parent.mkdir(parents=True)
+        raw = (acceptance.PRIVATE_CANDIDATE_HEADER + '\nSynthetic private candidate test terms. ' * 8).encode('utf-8')
+        for name, value in [('APPROVED_AGREEMENT', None), ('PRIVATE_CANDIDATE_AGREEMENT', ('candidate-test', hashlib.sha256(raw).hexdigest()))]:
+            mocked = patch.object(acceptance, name, value)
+            mocked.start()
+            self.addCleanup(mocked.stop)
+        self.agreement.write_bytes(raw)
+        self.raw = raw
+        self.state = self.local / 'enCounter' / 'license-runtime-candidate' / 'acceptance.json'
+
+    def gate(self, prompt=lambda _: True, interactive=True, argv=None):
+        return acceptance.run_candidate_startup(argv or [], self.root, interactive=interactive,
+                    localappdata=str(self.local), prompt=prompt)
+
+    def test_candidate_never_approves_production(self):
+        self.assertIsNone(acceptance.APPROVED_AGREEMENT)
+        self.assertEqual(self.gate(), 'accepted')
+        self.assertEqual(json.loads(self.state.read_text())['purpose'], acceptance.PRIVATE_CANDIDATE_PURPOSE)
+        with self.assertRaisesRegex(ValueError, 'publication is on hold'):
+            acceptance.run_production_startup([], self.root, interactive=True, localappdata=str(self.local))
+
+    def test_normal_dispatch_and_reuse(self):
+        with patch.object(acceptance, '_show_dialog', return_value=True) as dialog:
+            self.assertEqual(acceptance.run_windows_startup([], self.root, interactive=True, localappdata=str(self.local)), 'accepted')
+            self.assertEqual(dialog.call_args.kwargs['mode'], 'private-candidate')
+        self.assertEqual(self.gate(prompt=lambda _: self.fail('Unexpected prompt')), 'already-accepted')
+
+    def test_decline_and_changed_or_missing_terms(self):
+        self.assertEqual(self.gate(prompt=lambda _: False), 'declined')
+        self.assertFalse(self.state.exists())
+        self.gate()
+        self.agreement.write_bytes(self.raw + b'Changed.')
+        with self.assertRaises(ValueError):
+            self.gate()
+        self.agreement.unlink()
+        with self.assertRaises(ValueError):
+            self.gate()
+
+    def test_headless_and_unknown_arguments_blocked(self):
+        self.gate()
+        with self.assertRaises(ValueError):
+            self.gate(interactive=False)
+        with self.assertRaises(ValueError):
+            self.gate(argv=['--accept'])
+
+    def test_candidate_and_production_records_are_not_interchangeable(self):
+        version, digest = acceptance.PRIVATE_CANDIDATE_AGREEMENT
+        self.state.parent.mkdir(parents=True)
+        acceptance.store_record(self.state, acceptance.production_record(version, digest))
+        self.assertEqual(self.gate(prompt=lambda _: False), 'declined')
+        self.gate()
+        self.assertFalse(acceptance.has_production_acceptance(self.state, version, digest))
 
 if __name__ == '__main__':
     unittest.main()

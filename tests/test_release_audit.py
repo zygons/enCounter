@@ -21,6 +21,24 @@ import windows_runtime_acceptance as acceptance
 
 class ReleaseAudit(unittest.TestCase):
     def setUp(self):
+        # Source audits use actual checked-out pins, independently of package fixtures.
+        real_approval = acceptance.APPROVED_AGREEMENT
+        real_candidate = acceptance.PRIVATE_CANDIDATE_AGREEMENT
+        check_source = audit.check_source
+        def source_check(root=None):
+            if root is not None:
+                return check_source(root)
+            with patch.object(acceptance, 'APPROVED_AGREEMENT', real_approval), patch.object(acceptance, 'PRIVATE_CANDIDATE_AGREEMENT', real_candidate):
+                return check_source()
+        source_mock = patch.object(audit, 'check_source', side_effect=source_check)
+        source_mock.start()
+        self.addCleanup(source_mock.stop)
+        self.approval = patch.object(acceptance, 'APPROVED_AGREEMENT', None)
+        self.approval.start()
+        self.addCleanup(self.approval.stop)
+        self.candidate = patch.object(acceptance, 'PRIVATE_CANDIDATE_AGREEMENT', None)
+        self.candidate.start()
+        self.addCleanup(self.candidate.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / "enCounter-test"
@@ -144,6 +162,55 @@ class ReleaseAudit(unittest.TestCase):
                 licenses.audit(self.root, 'windows')
         with self.assertRaises(ValueError):
             licenses.audit(self.root, 'windows')
+
+    def test_private_candidate_packaged_only_for_windows_and_hash_verified(self):
+        self.make_notices('windows')
+        # Synthetic fixture: the private candidate is no longer in source.
+        raw = (acceptance.PRIVATE_CANDIDATE_HEADER + '\nSynthetic private candidate test terms. ' * 8).encode('utf-8')
+        source_root = Path(self.temp.name) / 'candidate-source'
+        (source_root / 'programs').mkdir(parents=True)
+        (source_root / 'programs' / acceptance.PRIVATE_CANDIDATE_FILENAME).write_bytes(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        output = self.root / 'licenses'
+        manifest = output / licenses.MANIFEST
+        with patch.object(acceptance, 'PRIVATE_CANDIDATE_AGREEMENT', ('candidate-test', digest)):
+            self.assertEqual(acceptance.private_candidate_notice(source_root)[0], raw)
+            with self.assertRaises(ValueError):
+                licenses.audit(self.root, 'windows')
+            (output / acceptance.PRIVATE_CANDIDATE_FILENAME).write_bytes(raw)
+            data = json.loads(manifest.read_text())
+            data['notices'][acceptance.PRIVATE_CANDIDATE_FILENAME] = {'sha256': digest, 'source': 'Private fixture'}
+            for item in data['files'].values():
+                if item['kind'] == 'microsoft':
+                    item['notices'].append(acceptance.PRIVATE_CANDIDATE_FILENAME)
+            manifest.write_text(json.dumps(data), encoding='utf-8')
+            audit.audit_release(self.root, 'windows')
+            audit.audit_archive(self.root, self.make_archive('windows'), 'windows')
+            (output / acceptance.PRIVATE_CANDIDATE_FILENAME).write_bytes(raw + b'Changed.')
+            with self.assertRaises(ValueError):
+                licenses.audit(self.root, 'windows')
+        with self.assertRaises(ValueError):
+            licenses.audit(self.root, 'windows')
+
+    def test_local_windows_release_requires_pinned_terms_and_not_hosted(self):
+        with patch.dict(os.environ, {'GITHUB_ACTIONS': ''}):
+            with self.assertRaises(ValueError):
+                licenses.require_local_windows_release(self.root)
+            raw = b'Synthetic agreement for a build preflight test, not actual legal terms. ' * 4
+            (self.root / 'programs' / acceptance.AGREEMENT_FILENAME).write_bytes(raw)
+            with patch.object(acceptance, 'APPROVED_AGREEMENT', ('test', hashlib.sha256(raw).hexdigest())):
+                licenses.require_local_windows_release(self.root)
+                with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true'}), self.assertRaises(ValueError):
+                    licenses.require_local_windows_release(self.root)
+                (self.root / 'programs' / acceptance.PRIVATE_CANDIDATE_FILENAME).write_bytes(raw)
+                with self.assertRaises(ValueError):
+                    licenses.require_local_windows_release(self.root)
+
+    def test_unpinned_candidate_source_is_rejected(self):
+        path = self.root / 'programs' / acceptance.PRIVATE_CANDIDATE_FILENAME
+        path.write_text('Unpinned candidate fixture', encoding='utf-8')
+        with self.assertRaises(ValueError):
+            acceptance.private_candidate_notice(self.root)
 
     def test_valid_source_and_matching_tag(self):
         with patch.dict(os.environ, {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v" + audit.source_version()}):
@@ -404,7 +471,18 @@ class ReleaseAudit(unittest.TestCase):
                 return self.OPENSSL_TEXT, url
             self.fail('Unexpected dependency URL: ' + url)
 
-        with patch.object(licenses, 'native_platform', return_value='windows'), \
+        # Simulate reviewed terms and a local source checkout; never real assent.
+        raw_terms = b'Synthetic agreement for runtime collector fixture only. ' * 4
+        pin = patch.object(acceptance, 'APPROVED_AGREEMENT', ('collector-test', hashlib.sha256(raw_terms).hexdigest()))
+        pin.start()
+        self.addCleanup(pin.stop)
+        source_root = Path(self.temp.name) / 'collector-source'
+        (source_root / 'programs').mkdir(parents=True)
+        (source_root / 'programs' / acceptance.AGREEMENT_FILENAME).write_bytes(raw_terms)
+        real_notice = licenses.approved_source_notice
+        with patch.dict(os.environ, {'GITHUB_ACTIONS': ''}), \
+             patch.object(licenses, 'approved_source_notice', side_effect=lambda _: real_notice(source_root)), \
+             patch.object(licenses, 'native_platform', return_value='windows'), \
              patch.object(licenses, 'collect_toc', return_value=entries), \
              patch.object(licenses.sys, 'base_prefix', self.temp.name), \
              patch.object(licenses, 'python_license', return_value=(original, "test")), \

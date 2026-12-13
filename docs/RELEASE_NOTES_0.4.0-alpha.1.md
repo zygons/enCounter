@@ -1,6 +1,6 @@
 # enCounter 0.4.0-alpha.1 — Alpha 4 Release Notes
 
-**Status:** Release candidate — automated build verification complete; not yet published
+**Status:** Release candidate — production licensing and final package verification pending; not yet published
 **Release date:** TBD
 **License:** MIT
 **Target platforms:** Windows portable and Linux portable (architecture-specific)
@@ -37,6 +37,8 @@ Alpha 4 builds on the Run / Prepare workspace introduced in Alpha 3. It adds aut
 - Generate and verify portable SHA-256 checksum files using ASCII and LF line endings, compatible with Git Bash and Linux.
 - Include runtime license notices and a hashed component inventory in `licenses/`, with archive checks for their integrity.
 - Use standard forward-slash Windows ZIP paths and preserve required empty folders.
+- Verify the desktop x64 REDIST runtime and its signature and hash; use Windows-provided UCRT/API-set components. Add a versioned first-launch runtime acceptance gate for the standalone Windows package.
+- Build official Windows packages locally; hosted CI runs cross-platform source tests and builds Linux packages only. Releases are published manually after review.
 
 ## Upgrading from Alpha 3
 
@@ -50,11 +52,12 @@ IndexedDB and backup schema remain version 3. Do not clear browser site data as 
 
 ## Verification and known limitations
 
-- Automated test suite: 305 JavaScript tests and 85 Python tests (390 total), all passed in the Linux source-test environment. The Windows/Linux regression matrix and both portable build jobs succeeded on GitHub Actions at candidate commit `8a7a4c4`. Individual CI pass/skip totals were not independently inspected.
+- Automated test suite: 305 JavaScript tests and 133 Python tests (438 total), all passed in the Linux source-test environment for the licensing update. The earlier baseline contained 390 tests. The Windows/Linux regression matrix and both portable build jobs succeeded on GitHub Actions at candidate commit `8a7a4c4`. Individual CI pass/skip totals were not independently inspected.
 - Local Windows portable build, SHA-256 verification and interactive acceptance testing passed, as reported by the maintainer. Native Linux portable packaging and executable smoke testing passed in CI. Full interactive Linux desktop and audio testing has not been performed.
 - Seven historical schema-3 backups from an August 2026 development build (`3.0.0`) passed the JavaScript import/normalization harness and Python disk-backup validator. This does not establish compatibility with every historical Alpha release or replace a live IndexedDB restore check.
-- The updated 35-page User Guide includes refreshed screenshots and demonstration illustrations, compressed to approximately 7.7 MiB. Both packaged copies match the source PDF. Rights to included demonstration media must be confirmed before distribution.
-- Both candidate portable archives passed independent checksum, runtime-inventory and source-content checks. Inclusion of license notices is not a legal redistribution grant; the Windows runtime terms and demonstration-media rights remain release gates.
+- The updated 35-page User Guide includes refreshed screenshots and demonstration illustrations, compressed to approximately 7.7 MiB. Both packaged copies match the source PDF. The maintainer confirmed that the demonstration artwork was original or ChatGPT-generated; third-party rights still must be respected.
+- Both candidate portable archives passed independent checksum, runtime-inventory and source-content checks. Inclusion of license notices is not a legal redistribution grant; the final Windows runtime terms, distribution channels and release authorization remain release gates.
+- The maintainer reported that the private Windows acceptance candidate ran on a separate Windows 11 PC without separately installed Python, Visual Studio or VC redistributables. The final production package must still be tested.
 - Windows symbolic-link testing may skip if the required privilege is unavailable.
 - Exclusive DM Console protection applies within the same browser profile and origin, not across different browsers/profiles/addresses. A current browser with Web Locks support is required.
 - The server remains local-only at `127.0.0.1`; the Player Display is intended for a second screen on the same machine, not remote network clients.

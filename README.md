@@ -144,7 +144,7 @@ See [`AI_ASSISTANCE.md`](AI_ASSISTANCE.md) for the full disclosure.
 
 1. Download the Windows portable ZIP from the matching GitHub Release.
 2. Extract the complete ZIP to a normal writable folder such as Documents or Desktop. Do not run enCounter directly from inside the ZIP or from a protected system folder such as `Program Files`.
-3. Double-click `enCounter.exe`.
+3. Double-click `enCounter.exe`. For the Alpha 4 standalone Windows release, review the bundled runtime agreement and select **Accept and Launch** on first use (or after an agreement change). Declining exits without starting the server.
 4. enCounter opens in your default browser.
 5. Use **Open Display** to open the player-facing window on a second monitor or TV.
 6. Use **Show Scene** or **Show Combat** for the appropriate presentation, and **Send to Standby** when you need to make private changes.
@@ -218,7 +218,7 @@ The build scripts intentionally exclude previous backups, imports, exports, cach
 
 ### Optional GitHub Actions builds
 
-The repository also includes `.github/workflows/build-portable.yml`. After the repository is uploaded to GitHub, you can run **Actions → Build portable packages → Run workflow** to let GitHub build both Windows and Linux packages on the appropriate operating systems. The workflow also runs automatically when a version tag beginning with `v` is pushed.
+The repository also includes `.github/workflows/build-portable.yml`. After the repository is uploaded to GitHub, you can run **Actions → Build portable packages → Run workflow** to run source regression tests on Windows and Linux and build the Linux portable package. The official Windows package must be built locally on the licensed maintainer PC after the runtime agreement is reviewed and pinned. Hosted CI does not build Windows binaries or automatically publish releases; a tag is not publication authorization.
 
 ## DM and Player Display workflow
 
@@ -264,7 +264,7 @@ node --test tests/*.test.js
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-The Alpha 4 candidate contains 305 JavaScript and 85 Python regression tests (390 total). GitHub Actions runs both suites on Windows and Linux before packaging, verifies all 20 theme artwork files, audits the compressed archives, checks SHA-256 files and smoke-tests the portable executables. On Windows, the symbolic-link test may skip when the required privilege is unavailable. The separate browser checks in `tests/check_*_browser.py` use temporary databases and must be run interactively; verify the displayed pass counts and cleanup message. See [CONTRIBUTING.md](CONTRIBUTING.md) for verification guidance.
+The earlier Alpha 4 candidate at `8a7a4c4` contained 305 JavaScript and 85 Python regression tests (390 total). The current licensing implementation has 305 JavaScript and 133 Python regression tests (438 total), verified in a Linux source-test environment; the final native builds still require verification. GitHub Actions runs both suites on Windows and Linux, verifies all 20 theme artwork files, audits the Linux archive and smoke-tests its executable. The official Windows package is built, audited and interactively tested locally. On Windows, the symbolic-link test may skip when the required privilege is unavailable. The separate browser checks in `tests/check_*_browser.py` use temporary databases and must be run interactively; verify the displayed pass counts and cleanup message. See [CONTRIBUTING.md](CONTRIBUTING.md) for verification guidance.
 
 ## Data and privacy
 

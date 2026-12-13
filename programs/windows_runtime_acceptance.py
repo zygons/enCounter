@@ -28,7 +28,14 @@ PRODUCTION_PURPOSE = 'windows-runtime-agreement'
 # Publication hold: no approved terms yet. Only change this in a separately
 # reviewed release commit, together with the exact approved agreement bytes.
 # Format: (agreement version, lowercase SHA-256 of UTF-8 source file).
-APPROVED_AGREEMENT: tuple[str, str] | None = None
+APPROVED_AGREEMENT: tuple[str, str] | None = ('1', 'eb4a5f6d0e0465d58326b742cacbe6926346226235a49df294ddf3985e0e44f2')
+# Local private rehearsal only; never a legal approval. Remove before release.
+PRIVATE_CANDIDATE_AGREEMENT: tuple[str, str] | None = None
+PRIVATE_CANDIDATE_FILENAME = 'Windows-Runtime-Agreement-PRIVATE-CANDIDATE.txt'
+PRIVATE_CANDIDATE_PURPOSE = 'windows-runtime-private-candidate'
+PRIVATE_CANDIDATE_HEADER = 'PRIVATE CANDIDATE - NOT APPROVED FOR DISTRIBUTION'
+
+
 PUBLICATION_HOLD = ('Windows publication is on hold pending runtime agreement review. '
                     'Normal startup is disabled in this private candidate.')
 
@@ -180,6 +187,11 @@ def _show_dialog(terms: str, *, mode: str) -> bool:
         script = script.replace('No legal acceptance or application launch occurs.',
                                 'Accepting starts a private application test, not legal acceptance.')
         script = script.replace('Accept (test only)', 'Accept and Launch (test only)')
+    elif mode == 'private-candidate':
+        script = script.replace(' (PRIVATE PREVIEW)', ' (PRIVATE CANDIDATE)')
+        script = script.replace('REVIEW DRAFT - TEST ONLY. No legal acceptance or application launch occurs.',
+                                'PRIVATE CANDIDATE - TEST ONLY. No legal acceptance. Do not distribute.')
+        script = script.replace('Accept (test only)', 'Accept and Launch (test only)')
     elif mode == 'production':
         script = script.replace(' (PRIVATE PREVIEW)', '')
         script = script.replace('REVIEW DRAFT - TEST ONLY. No legal acceptance or application launch occurs.',
@@ -238,11 +250,11 @@ def run_private_startup(argv: list[str], root: Path, *, interactive: bool, local
     return run_preview(terms, state, prompt, purpose=LAUNCH_PURPOSE)
 
 
-def load_approved_agreement(path: Path) -> tuple[str, str, str, bytes]:
+def _load_pinned_agreement(path: Path, metadata, *, candidate: bool = False) -> tuple[str, str, str, bytes]:
     """Require the exact reviewed bytes; an arbitrary file never enables startup."""
-    if APPROVED_AGREEMENT is None:
+    if metadata is None:
         raise ValueError(PUBLICATION_HOLD)
-    version, expected_hash = APPROVED_AGREEMENT
+    version, expected_hash = metadata
     if (not isinstance(version, str) or not version.strip() or len(version) > 80
             or not isinstance(expected_hash, str) or len(expected_hash) != 64
             or any(c not in '0123456789abcdef' for c in expected_hash)):
@@ -258,17 +270,41 @@ def load_approved_agreement(path: Path) -> tuple[str, str, str, bytes]:
         raise ValueError('Windows runtime agreement differs from the reviewed version.')
     text = raw.decode('utf-8-sig')
     if (len(text.strip()) < 100 or 'REVIEW DRAFT' in text.upper()
+            or 'REVIEW COPY ONLY' in text.upper()
+            or 'NOT IN FORCE OR APPROVED FOR DISTRIBUTION' in text.upper()
             or DRAFT_START in text or DRAFT_END in text or '\x00' in text):
         raise ValueError('The Windows runtime agreement is not valid production text.')
+    if candidate != text.startswith(PRIVATE_CANDIDATE_HEADER + '\n'):
+        raise ValueError('Agreement candidate marker does not match startup mode.')
     return version, digest, text, raw
 
 
-def production_record(version: str, digest: str) -> dict:
-    return {'schema': 1, 'purpose': PRODUCTION_PURPOSE, 'agreement_version': version,
+def load_approved_agreement(path: Path) -> tuple[str, str, str, bytes]:
+    return _load_pinned_agreement(path, APPROVED_AGREEMENT)
+
+
+def private_candidate_notice(source_root: Path):
+    path = source_root / 'programs' / PRIVATE_CANDIDATE_FILENAME
+    if PRIVATE_CANDIDATE_AGREEMENT is None:
+        if path.exists() or path.is_symlink():
+            raise ValueError('Unpinned private candidate agreement must not remain in source.')
+        return None
+    version, digest, _, raw = load_private_candidate(path)
+    return raw, f'PRIVATE TEST ONLY; agreement candidate {version}; SHA-256 {digest}'
+
+
+def load_private_candidate(path: Path):
+    if APPROVED_AGREEMENT is not None:
+        raise ValueError('Remove the private candidate before activating approved terms.')
+    return _load_pinned_agreement(path, PRIVATE_CANDIDATE_AGREEMENT, candidate=True)
+
+
+def production_record(version: str, digest: str, *, purpose: str = PRODUCTION_PURPOSE) -> dict:
+    return {'schema': 1, 'purpose': purpose, 'agreement_version': version,
             'agreement_sha256': digest, 'accepted': True}
 
 
-def has_production_acceptance(path: Path, version: str, digest: str) -> bool:
+def has_production_acceptance(path: Path, version: str, digest: str, *, purpose: str = PRODUCTION_PURPOSE) -> bool:
     try:
         with path.open('rb') as handle:
             raw = handle.read(MAX_RECORD_BYTES + 1)
@@ -276,41 +312,55 @@ def has_production_acceptance(path: Path, version: str, digest: str) -> bool:
             return False
         data = json.loads(raw)
         return (isinstance(data, dict) and type(data.get('schema')) is int
-                and data.get('accepted') is True and data == production_record(version, digest))
+                and data.get('accepted') is True and data == production_record(version, digest, purpose=purpose))
     except (OSError, ValueError, UnicodeError):
         return False
 
 
-def run_production_startup(argv: list[str], root: Path, *, interactive: bool,
-                           localappdata: str, prompt=None) -> str:
+def _run_pinned_startup(argv: list[str], root: Path, *, interactive: bool,
+                           localappdata: str, prompt=None, candidate: bool = False) -> str:
     # No CLI assent, environment override, or preview record can authorize this.
-    if APPROVED_AGREEMENT is None:
+    if (PRIVATE_CANDIDATE_AGREEMENT if candidate else APPROVED_AGREEMENT) is None:
         raise ValueError(PUBLICATION_HOLD)
     if argv:
         raise ValueError('Unsupported Windows startup arguments.')
     if not interactive:
         raise ValueError('Windows runtime acceptance requires an interactive session.')
     root = root.resolve()
-    agreement = root / 'licenses' / AGREEMENT_FILENAME
+    loader = load_private_candidate if candidate else load_approved_agreement
+    purpose = PRIVATE_CANDIDATE_PURPOSE if candidate else PRODUCTION_PURPOSE
+    agreement = root / 'licenses' / (PRIVATE_CANDIDATE_FILENAME if candidate else AGREEMENT_FILENAME)
     if not agreement.resolve().is_relative_to(root):
         raise ValueError('The runtime agreement must be inside the application folder.')
-    version, digest, terms, _ = load_approved_agreement(agreement)
+    version, digest, terms, _ = loader(agreement)
     if not localappdata or not Path(localappdata).is_absolute():
         raise ValueError('A valid LOCALAPPDATA directory is required for runtime acceptance.')
-    state = (Path(localappdata) / 'enCounter' / 'license-runtime' / 'acceptance.json').resolve()
+    state = (Path(localappdata) / 'enCounter' / ('license-runtime-candidate' if candidate else 'license-runtime') / 'acceptance.json').resolve()
     if state.is_relative_to(root):
         raise ValueError('Runtime acceptance must be stored outside the application folder.')
-    if has_production_acceptance(state, version, digest):
+    if has_production_acceptance(state, version, digest, purpose=purpose):
         return 'already-accepted'
     if prompt is None:
-        prompt = show_production_dialog
+        prompt = (lambda text: _show_dialog(text, mode='private-candidate')) if candidate else show_production_dialog
     if prompt(terms) is not True:
         return 'declined'
     # Recheck after the dialog closes; do not accept changed terms silently.
-    if load_approved_agreement(agreement)[:2] != (version, digest):
+    if loader(agreement)[:2] != (version, digest):
         raise ValueError('The agreement changed during acceptance; restart enCounter.')
-    store_record(state, production_record(version, digest))
+    store_record(state, production_record(version, digest, purpose=purpose))
     return 'accepted'
+
+
+def run_production_startup(argv: list[str], root: Path, *, interactive: bool,
+                           localappdata: str, prompt=None) -> str:
+    return _run_pinned_startup(argv, root, interactive=interactive,
+                               localappdata=localappdata, prompt=prompt)
+
+
+def run_candidate_startup(argv: list[str], root: Path, *, interactive: bool,
+                          localappdata: str, prompt=None) -> str:
+    return _run_pinned_startup(argv, root, interactive=interactive,
+                               localappdata=localappdata, prompt=prompt, candidate=True)
 
 
 def run_windows_startup(argv: list[str], root: Path, *, interactive: bool,
@@ -319,6 +369,8 @@ def run_windows_startup(argv: list[str], root: Path, *, interactive: bool,
     # agreement is pinned. Private records can never authorize production.
     if APPROVED_AGREEMENT is None and argv and argv[0] == PRIVATE_LAUNCH_FLAG:
         return run_private_startup(argv, root, interactive=interactive, localappdata=localappdata)
+    if APPROVED_AGREEMENT is None and PRIVATE_CANDIDATE_AGREEMENT is not None:
+        return run_candidate_startup(argv, root, interactive=interactive, localappdata=localappdata)
     return run_production_startup(argv, root, interactive=interactive, localappdata=localappdata)
 
 

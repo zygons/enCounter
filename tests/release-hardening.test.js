@@ -57,12 +57,12 @@ test("portable build dependencies and runner baselines are pinned", () => {
 
   const workflow = read(".github/workflows/build-portable.yml");
   assert.match(workflow, /runs-on:\s+ubuntu-22\.04/);
-  assert.match(workflow, /runs-on:\s+windows-2022/);
+  assert.match(workflow, /os:\s*\[ubuntu-22\.04, windows-2022\]/);
   assert.doesNotMatch(workflow, /runs-on:\s+(?:ubuntu|windows)-latest/);
   assert.match(workflow, /persist-credentials:\s+false/);
-  assert.match(workflow, /Smoke-test Windows portable executable/);
+  assert.doesNotMatch(workflow, /Build enCounter Windows\.bat|Upload Windows portable package|gh release create|contents:\s+write/);
   assert.match(workflow, /Smoke-test Linux portable executable/);
-  assert.match(workflow, /Verify downloaded release checksums/);
+  assert.match(workflow, /Verify Linux archive, checksum, and release contents/);
 });
 
 test("portable build scripts audit release contents before archive publication", () => {

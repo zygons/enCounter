@@ -1,0 +1,18 @@
+enCounter Windows Runtime Agreement — version 1
+
+1. Scope
+The enCounter application source is licensed under the MIT License. This agreement concerns only Microsoft Distributable Code included in the Windows portable distribution, whether supplied as a separate runtime binary or incorporated into the compiled Windows Python build or other covered binaries (Microsoft Runtime Code). It does not replace the MIT License or the licenses of Python, PyInstaller or other third-party components. See LICENSE, THIRD_PARTY_NOTICES.md and the notices in licenses/.
+
+2. Use of Microsoft Runtime Code
+You may use the Microsoft Runtime Code as supplied with enCounter on compatible Microsoft platforms, subject to the applicable license terms. Microsoft and its suppliers retain their rights in that code. The MIT License does not grant rights in Microsoft Runtime Code.
+
+Do not remove or alter copyright, trademark or patent notices in the Microsoft Runtime Code; suggest Microsoft sponsorship or endorsement; distribute the code for use on non-Microsoft operating systems, runtime technologies or application platforms; or include it in malicious, deceptive or unlawful programs. Do not circumvent its technical limitations or reverse engineer, decompile or disassemble it except to the extent permitted by applicable law or applicable open-source license terms. Do not subject the Microsoft code to terms requiring disclosure of its source code or granting rights to modify that code. These limitations do not restrict rights separately granted for enCounter or other open-source components.
+
+3. Redistribution
+This agreement does not independently grant rights to redistribute Microsoft Runtime Code or grant a Visual Studio license. Before redistributing the compiled Windows package, obtain applicable redistribution authorization and meet its conditions, including preserving notices, supplying sufficiently protective terms and requiring downstream distributors and external end users to agree to them. Distribute only authorized release components as part of an application providing significant independent functionality, not as a standalone Microsoft runtime offering. Comply with applicable export, sanctions and other trade laws. Redistribution of enCounter source under its MIT License is unaffected.
+
+4. Warranty and liability
+Microsoft Runtime Code is provided as is. To the extent permitted by applicable law, Microsoft and its suppliers disclaim express and implied warranties, including merchantability, fitness for a particular purpose and non-infringement. To the extent permitted by applicable law, recovery against Microsoft and its suppliers is limited to direct damages of US $5; consequential, lost-profit, special, indirect and incidental damages are excluded. These provisions do not override mandatory consumer rights or other non-waivable rights. The warranty and liability terms for enCounter itself are separately stated in the MIT License.
+
+5. Acceptance
+By selecting Accept and Launch, you agree to the terms applicable to the Microsoft Runtime Code set out above. If you decline, the bundled Windows launcher does not start. You remain free to obtain and use the MIT-licensed enCounter source under its separate license. Acceptance is recorded locally; enCounter does not transmit that record. enCounter is independent alpha software, not endorsed by Microsoft. Maintain backups of important campaign data.

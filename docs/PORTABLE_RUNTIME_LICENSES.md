@@ -18,16 +18,16 @@ CPython is frozen and packaged with PyInstaller; enCounter does not intentionall
 
 ## Windows standalone candidate (licensing review pending)
 
-The Windows build now requires a stable Visual Studio 2022 or 2026 installation with desktop x64 C++ redistributables. The native collector invokes `programs/select_windows_redist.ps1` with a process-scoped RemoteSigned execution policy (no permanent policy changes). It selects a release `vcruntime140.dll` under the installation's desktop x64 `VC/Redist/MSVC` tree, validates its Microsoft Authenticode signature, PE architecture, file version and SHA-256, and rejects an older runtime than PyInstaller collected. The selected unmodified DLL replaces the collected copy after freezing; its source and packaged hashes must match. The inventory records the Visual Studio version, relative REDIST path, signer and binary hash, without an absolute path. Windows 10 and 11 provide the UCRT and API-set forwarders; these copies are removed from the package. Unknown or additional VC runtime DLLs require explicit review rather than automatic inclusion. The development machine and hosted CI runner may legitimately have different versions; each must pass its own checks. This evidence does not itself establish redistribution authorization.
+The Windows build now requires a stable Visual Studio 2022 or 2026 installation with desktop x64 C++ redistributables. The native collector invokes `programs/select_windows_redist.ps1` with a process-scoped RemoteSigned execution policy (no permanent policy changes). It selects a release `vcruntime140.dll` under the installation's desktop x64 `VC/Redist/MSVC` tree, validates its Microsoft Authenticode signature, PE architecture, file version and SHA-256, and rejects an older runtime than PyInstaller collected. The selected unmodified DLL replaces the collected copy after freezing; its source and packaged hashes must match. The inventory records the Visual Studio version, relative REDIST path, signer and binary hash, without an absolute path. Windows 10 and 11 provide the UCRT and API-set forwarders; these copies are removed from the package. Unknown or additional VC runtime DLLs require explicit review rather than automatic inclusion. The official Windows build runs on the licensed maintainer PC; hosted Windows packaging is disabled. This evidence does not itself establish redistribution authorization.
 
-The candidate is for local/internal verification only. The GitHub workflow temporarily skips Windows artifact upload and blocks public release creation until the Windows runtime-specific agreement and distributor process are reviewed, implemented and approved. Do not manually publish this candidate. Test on a clean x64 Windows environment without Visual Studio or a separately installed VC runtime, as well as the development PC; verify all features and shutdown. The user guide and release page must describe the actual final requirements.
+The GitHub workflow runs source tests on Windows and Linux and builds Linux packages only. It does not build or upload Windows binaries or create public releases. Official Windows builds require a reviewed agreement pin and local REDIST provenance. A successful build does not authorize publication. Test on a clean x64 Windows environment without Visual Studio or a separately installed VC runtime, as well as the development PC; verify all features and shutdown. The user guide and release page must describe the actual final requirements.
 
 ## Before publication
 
-1. Review both actual CI artifact inventories and all collected license files. The collector is a mechanical evidence check, not a complete legal analysis; assess the precise license obligations of the bundled binaries (not unrelated tools listed in a source-package copyright file). If a bundled component requires source provision or additional terms, fulfill those obligations before publication.
-2. For Windows, confirm rights to redistribute the identified Visual C++/UCRT binaries and the necessary downstream terms under the applicable Microsoft license/REDIST list. Retain the official Python binary license with its Microsoft conditions. Do not assume a hosted runner, a Python installation, or an MIT license alone provides redistribution rights. If rights cannot be established, do not distribute the Windows package until an alternative compliant packaging approach is verified.
+1. Review the actual local Windows and CI Linux artifact inventories and all collected license files. The collector is a mechanical evidence check, not a complete legal analysis; assess the precise license obligations of the bundled binaries (not unrelated tools listed in a source-package copyright file). If a bundled component requires source provision or additional terms, fulfill those obligations before publication.
+2. For Windows, confirm rights to redistribute the identified Visual C++ and other covered compiled binaries and the necessary downstream terms under the applicable Microsoft license/REDIST list. Retain the official Python binary license with its Microsoft conditions. Do not assume a hosted runner, a Python installation, or an MIT license alone provides redistribution rights. If rights cannot be established, do not distribute the Windows package until an alternative compliant packaging approach is verified.
 3. Confirm rights to distribute included artwork and demonstration screenshots. Keep enCounter's MIT license separate from third-party terms.
-4. Re-run the native builds, archive audits and executable smoke tests; download the actual CI artifacts and verify SHA-256 before publishing.
+4. Re-run the native builds, archive audits and executable smoke tests; verify the local Windows archive and download the CI Linux artifact; verify both SHA-256 checksums before publishing.
 
 References:
 
@@ -39,12 +39,13 @@ References:
 - Debian package copyright format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 
 
-### Windows production acceptance (implementation candidate; publication hold)
+### Windows production acceptance (publication hold)
 
-The frozen Windows launcher has a production acceptance path, but no approved
-agreement is currently pinned. Normal startup remains blocked; the existing
-private preview command is for local testing only. Do not copy the review draft
-into the repository or package. No Windows artifact publication is authorized.
+The frozen Windows launcher uses the pinned runtime agreement version 1.
+Normal startup requires affirmative acceptance of the exact bundled terms.
+The pin records the selected text, not a certification of legal compliance.
+Public Windows artifact publication remains subject to the separate distribution
+review; this change does not authorize publication.
 
 After legal and distribution-process review, a separate reviewed release change
 must include the exact approved UTF-8 text as
@@ -56,7 +57,7 @@ production acceptance. A pinned agreement alone does not authorize publication;
 CI publication safeguards remain until a separate review. Use stable file bytes
 (the reviewed hash must match the build checkout, including line endings).
 
-The eventual first launch requires a positive interactive choice before server
+The first launch requires a positive interactive choice before server
 startup. The record is stored under
 `%LOCALAPPDATA%/enCounter/license-runtime/acceptance.json`, containing only the
 agreement version, hash, schema, purpose and acceptance flag. Preview records
@@ -65,3 +66,7 @@ prevent startup; changes in agreement version or hash require new acceptance.
 No acceptance records belong in distributed archives. The MIT source and Linux
 startup paths are unchanged. Headless production launch remains blocked until
 an appropriate reviewed automation procedure is established.
+
+### Production release procedure (publication hold)
+
+The previous local private candidate has been retired from the source checkout. Keep its tested ZIP privately as historical evidence. The production agreement must be expressly reviewed and pinned before the Windows release build runs. The production builder rejects hosted GitHub Actions and private candidate activation. No automated release publishing job is configured. After the applicable distribution terms, channels, indemnification decision and actual package contents are reviewed, build from the exact committed release revision locally and test the final Windows ZIP on the development PC and the independent Windows 11 PC. Do not reuse or fabricate a production acceptance record for testing. Run the Linux workflow for the same source revision; manually publish only after approval and final verification.

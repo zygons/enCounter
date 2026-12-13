@@ -300,9 +300,20 @@ def approved_source_notice(source_root):
     return raw, f'enCounter reviewed Windows runtime agreement {version}; SHA-256 {digest_value}'
 
 
+def require_local_windows_release(source_root):
+    require(not os.environ.get('GITHUB_ACTIONS'), 'Hosted Windows packaging is disabled')
+    require(acceptance.PRIVATE_CANDIDATE_AGREEMENT is None, 'Private candidate cannot be a release build')
+    require(not (source_root / 'programs' / acceptance.PRIVATE_CANDIDATE_FILENAME).exists(),
+            'Remove private candidate agreement before release build')
+    require(approved_source_notice(source_root) is not None, 'Production agreement not activated')
+
+
 def collect(root, platform, work):
     require(platform == native_platform(), 'Run license collection on the native build OS')
+    if platform == 'windows':
+        require_local_windows_release(Path(__file__).resolve().parent.parent)
     terms_notice = approved_source_notice(Path(__file__).resolve().parent.parent) if platform == 'windows' else None
+    candidate_notice = acceptance.private_candidate_notice(Path(__file__).resolve().parent.parent) if platform == 'windows' else None
     entries = collect_toc(work)
     output = root / 'licenses'
     require(not output.exists(), 'License directory already exists; use a clean portable folder')
@@ -336,6 +347,8 @@ def collect(root, platform, work):
         ).encode('utf-8'), 'enCounter distribution notice; Microsoft documentation links')
     if terms_notice is not None:
         add(acceptance.AGREEMENT_FILENAME, *terms_notice)
+    if candidate_notice is not None:
+        add(acceptance.PRIVATE_CANDIDATE_FILENAME, *candidate_notice)
     dependency_notices = {}
     props = None
     files = {}
@@ -354,7 +367,7 @@ def collect(root, platform, work):
                 add(name, data, version + ' installed package notice')
             record.update(version=version, notices=sorted(docs), source_filename=source.name, source_sha256=digest(source))
         elif kind == 'microsoft':
-            record.update(redist, notices=[PYTHON_NOTICE, WINDOWS_NOTICE] + ([acceptance.AGREEMENT_FILENAME] if terms_notice else []))
+            record.update(redist, notices=[PYTHON_NOTICE, WINDOWS_NOTICE] + ([acceptance.AGREEMENT_FILENAME] if terms_notice else []) + ([acceptance.PRIVATE_CANDIDATE_FILENAME] if candidate_notice else []))
         elif kind == 'python-windows-dependency':
             source = toc_source(relative, entries)
             require(source.resolve().is_relative_to(Path(sys.base_prefix).resolve()), f'{relative} is not from the selected Python installation')
@@ -405,6 +418,12 @@ def audit(root, platform):
     else:
         require(not any(name.casefold() == acceptance.AGREEMENT_FILENAME.casefold() for name in notices),
                 'Unapproved or non-Windows agreement in runtime inventory')
+    if platform == 'windows' and acceptance.PRIVATE_CANDIDATE_AGREEMENT is not None:
+        required.add(acceptance.PRIVATE_CANDIDATE_FILENAME)
+        acceptance.load_private_candidate(output / acceptance.PRIVATE_CANDIDATE_FILENAME)
+    else:
+        require(not any(name.casefold() == acceptance.PRIVATE_CANDIDATE_FILENAME.casefold() for name in notices),
+                'Unexpected private candidate agreement in runtime inventory')
     require(required <= notices.keys(), 'Missing required runtime notices')
     require({p.name for p in output.iterdir()} == set(notices) | {MANIFEST}, 'Unexpected or missing runtime notice files')
     for name, entry in notices.items():
@@ -436,6 +455,8 @@ def audit(root, platform):
             require({PYTHON_NOTICE, WINDOWS_NOTICE} <= refs, f'Missing Microsoft notice: {relative}')
             if acceptance.APPROVED_AGREEMENT is not None:
                 require(acceptance.AGREEMENT_FILENAME in refs, 'Missing reviewed Windows agreement reference')
+            if acceptance.PRIVATE_CANDIDATE_AGREEMENT is not None:
+                require(acceptance.PRIVATE_CANDIDATE_FILENAME in refs, 'Missing private candidate agreement reference')
             validate_redist_record(item)
             require(item['source_sha256'] == item['sha256'], 'Packaged REDIST runtime differs from source')
         elif kind == 'python-windows-dependency':

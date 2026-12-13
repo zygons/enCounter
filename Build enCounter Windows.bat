@@ -46,6 +46,14 @@ if not defined PYTHON_CMD (
     exit /b 1
 )
 
+REM Official Windows builds are local only. Verify reviewed terms before building.
+%PYTHON_CMD% -c "import sys; from pathlib import Path; sys.path.insert(0,'programs'); import runtime_licenses as r; r.require_local_windows_release(Path.cwd())"
+if errorlevel 1 (
+    echo ERROR: Windows release build requires local execution and a reviewed agreement.
+    if not defined CI pause
+    exit /b 1
+)
+
 %PYTHON_CMD% -m PyInstaller --version >nul 2>nul
 if errorlevel 1 (
     echo ERROR: PyInstaller is not installed.
