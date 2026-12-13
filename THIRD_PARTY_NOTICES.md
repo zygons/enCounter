@@ -30,11 +30,11 @@ enCounter can load user-provided images and data. User-added files are not autom
 
 ## D&D System Reference Document 5.1 and D&D 5e SRD API
 
-enCounter's optional D&D 5E Compendium provider can retrieve 2014 creature data from the D&D 5e SRD API maintained by the 5e-bits project. The provider uses the API's 2014 monster resource and filters the returned monster index locally in enCounter. Content originating from the D&D System Reference Document 5.1 (SRD 5.1), by Wizards of the Coast LLC, is used under the Creative Commons Attribution 4.0 International (CC BY 4.0) license. Retrieved creature records are adapted into enCounter's data model and displayed with its own interface; local copies may be modified by the user. This material is separate from enCounter's MIT-licensed source code.
+enCounter's optional D&D 5E Compendium provider can retrieve 2014 creature data from the D&D 5e SRD API maintained by the 5e-bits project. The provider uses the API's 2014 monster resource and filters the returned monster index locally in enCounter. Retrieved creature records are adapted into enCounter's data model and displayed with its own interface; local copies may be modified by the user. This material is separate from enCounter's MIT-licensed source code.
 
-SRD source: https://www.dndbeyond.com/srd
+This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
-CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+SRD material remains subject to CC BY 4.0, including its Section 5 disclaimer and limitation of liability.
 
 D&D 5e SRD API: https://www.dnd5eapi.co/
 

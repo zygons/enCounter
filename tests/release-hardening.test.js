@@ -43,8 +43,11 @@ test("local launcher applies browser and localhost hardening", () => {
   assert.match(launcher, /def current_server_is_compatible/);
   assert.match(launcher, /def ensure_runtime_layout/);
 
-  const mainBlock = launcher.slice(launcher.indexOf('if __name__ == "__main__":'));
+  const mainBlock = launcher.slice(launcher.indexOf('def main():'));
   assert.match(mainBlock, /ensure_runtime_layout\(\)/);
+  assert.match(mainBlock, /if __name__ == "__main__":\s+main\(\)/);
+  assert.match(mainBlock, /if not private_runtime_startup_allowed\(sys\.argv\[1:\]\):\s+raise SystemExit\(12\)/);
+  assert.ok(mainBlock.indexOf('private_runtime_startup_allowed(') < mainBlock.indexOf('state = probe_current_server()'));
 });
 
 test("portable build dependencies and runner baselines are pinned", () => {

@@ -12,6 +12,10 @@ AI assistance does not change enCounter's license. enCounter is distributed unde
 
 Contributors may use AI-assisted development tools, but contributors remain responsible for the material they submit and must have the right to contribute it under the MIT License. Contributors should review AI-assisted work for correctness, security, originality, and license compatibility before submitting it.
 
+## Artwork provenance
+
+The project maintainer reports that the enCounter branding, theme artwork, creature portraits and demonstration backgrounds used in the distributed documentation and screenshots were created by the maintainer or generated using ChatGPT. This statement records provenance; it does not assert that every AI-generated image qualifies for copyright protection or guarantee clearance of third-party rights.
+
 ## Runtime behavior
 
 The current enCounter Alpha does not include generative-AI functionality and does not intentionally send encounter, Library, or campaign data to an AI service. AI used during development is separate from how the application operates for users.

@@ -182,6 +182,33 @@ class LauncherCompatibility(unittest.TestCase):
             self.assertEqual(self.launcher.probe_current_server(), 'unrecognized')
             bind_probe.assert_not_called()
 
+    def test_private_runtime_refusal_precedes_any_server_or_browser_action(self):
+        with patch.object(sys, 'argv', ['enCounter.exe']), patch.object(
+                self.launcher, 'private_runtime_startup_allowed', return_value=False), patch.object(
+                self.launcher, 'probe_current_server') as probe, patch.object(
+                self.launcher, 'ensure_runtime_layout') as layout, patch.object(
+                self.launcher, 'open_browser') as browser:
+            with self.assertRaises(SystemExit) as result:
+                self.launcher.main()
+            self.assertEqual(result.exception.code, 12)
+            probe.assert_not_called()
+            layout.assert_not_called()
+            browser.assert_not_called()
+
+    def test_source_launch_remains_ungated(self):
+        with patch.object(sys, 'frozen', False, create=True):
+            self.assertTrue(self.launcher.private_runtime_startup_allowed([]))
+
+    def test_readonly_check_is_not_subject_to_private_runtime_gate(self):
+        with patch.object(sys, 'argv', ['enCounter.exe', '--check-server']), patch.object(
+                self.launcher, 'startup_check_cli', return_value=0) as check, patch.object(
+                self.launcher, 'private_runtime_startup_allowed') as gate:
+            with self.assertRaises(SystemExit) as result:
+                self.launcher.main()
+            self.assertEqual(result.exception.code, 0)
+            check.assert_called_once_with('--check-server')
+            gate.assert_not_called()
+
     def test_real_source_process_reuse_and_other_installation_refusal(self):
         for directory in ('one','two'):
             folder = self.root / directory / 'programs'

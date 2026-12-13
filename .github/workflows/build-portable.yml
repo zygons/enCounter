@@ -184,7 +184,32 @@ jobs:
           python programs/release_audit.py --check-checksum $zip.FullName $sha.FullName
           if ($LASTEXITCODE -ne 0) { throw "Windows ZIP checksum or format validation failed." }
 
+      - name: Verify private Windows publication hold
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $releaseDir = Get-ChildItem release -Directory -Filter "*Windows-Portable" | Select-Object -First 1
+          $exe = Join-Path $releaseDir.FullName "enCounter.exe"
+          $env:ENCOUNTER_PORT = "5511"
+          $env:ENCOUNTER_NO_BROWSER = "1"
+          $process = Start-Process -FilePath $exe -WorkingDirectory $releaseDir.FullName -PassThru
+          try {
+            if (-not $process.WaitForExit(15000)) { throw "Private Windows launch did not exit." }
+            if ($process.ExitCode -ne 12) { throw "Expected publication hold exit code 12, got $($process.ExitCode)." }
+            $log = Join-Path $releaseDir.FullName "data/enCounter-startup-error.log"
+            if (-not (Test-Path $log) -or (Get-Content $log -Raw) -notmatch 'publication is on hold') {
+              throw "Missing publication hold diagnostic."
+            }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            # This startup diagnostic is intentionally not part of the release.
+            Remove-Item (Join-Path $releaseDir.FullName "data/enCounter-startup-error.log") -ErrorAction SilentlyContinue
+          }
+
+      # Do not manufacture assent in CI. Restore the full executable smoke test
+      # after approval of the production agreement and automation procedure.
       - name: Smoke-test Windows portable executable
+        if: ${{ false }}
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -236,7 +261,9 @@ jobs:
             }
           }
 
+      # Temporary hold: Windows licensing/acceptance review is not complete.
       - name: Upload Windows portable package
+        if: ${{ false }}
         uses: actions/upload-artifact@v7
         with:
           name: enCounter-Windows-Portable
@@ -381,6 +408,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Block publication pending Windows runtime agreement review
+        run: |
+          echo "Windows redistribution review is pending. Do not publish this release."
+          exit 1
 
       - name: Download Windows and Linux packages
         uses: actions/download-artifact@v8

@@ -16,6 +16,7 @@ import sys
 from pathlib import Path, PurePosixPath
 
 import runtime_licenses
+import windows_runtime_acceptance as acceptance
 
 
 SOURCE_ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +57,10 @@ def check_source(root: Path = SOURCE_ROOT) -> None:
             valid = len(data) > 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP"
         if not valid:
             fail(f"Invalid theme artwork signature: {relative}")
+    try:
+        runtime_licenses.approved_source_notice(root)
+    except (OSError, ValueError, TypeError) as exc:
+        fail(f"Windows agreement source audit failed: {exc}")
     print(f"Source audit passed: {version}; {len(THEME_ART)} theme artwork files.")
 
 
@@ -125,6 +130,18 @@ def audit_release(root: Path, platform: str) -> None:
     if platform == "linux" and not os.access(root / executable, os.X_OK):
         fail("Linux executable is not marked executable.")
 
+    if any(path.name.casefold() == "encounter-windows-runtime-agreement-review-draft.md"
+           for path in root.rglob("*")):
+        fail("Release contains the unapproved Windows runtime agreement review draft.")
+
+    for path in root.rglob("*"):
+        if path.name.casefold() == acceptance.AGREEMENT_FILENAME.casefold():
+            if (platform != "windows" or acceptance.APPROVED_AGREEMENT is None
+                    or path.relative_to(root).as_posix() != "licenses/" + acceptance.AGREEMENT_FILENAME):
+                fail("Unapproved or misplaced Windows runtime agreement.")
+        if path.name.casefold() == "acceptance.json":
+            fail("Release contains a private acceptance record.")
+
     forbidden_roots = [".git", "tests", "build", "dist", "release"]
     present_forbidden = [name for name in forbidden_roots if (root / name).exists()]
     if present_forbidden:
@@ -193,6 +210,14 @@ def audit_archive(root: Path, archive: Path, platform: str) -> None:
         seen.add(relative)
         if relative == "data" or relative.startswith("data/") or (relative.startswith("assets/") and relative not in BRANDING_FILES):
             fail(f"Archive contains runtime/user content: {relative}")
+        if path.name.casefold() == "encounter-windows-runtime-agreement-review-draft.md":
+            fail(f"Archive contains the unapproved Windows runtime agreement review draft: {relative}")
+        if path.name.casefold() == acceptance.AGREEMENT_FILENAME.casefold():
+            if (platform != "windows" or acceptance.APPROVED_AGREEMENT is None
+                    or relative != "licenses/" + acceptance.AGREEMENT_FILENAME):
+                fail(f"Unapproved or misplaced archived Windows runtime agreement: {relative}")
+        if path.name.casefold() == "acceptance.json":
+            fail(f"Archive contains a private acceptance record: {relative}")
         if relative.split("/", 1)[0] in {".git", "tests", "build", "dist", "release"}:
             fail(f"Archive contains development-only content: {relative}")
         if (relative.startswith(("licenses/", "_internal/")) and relative not in checked):

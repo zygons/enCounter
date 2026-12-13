@@ -1147,9 +1147,30 @@ def open_browser():
         console_print(f"Could not open the default browser automatically: {exc}")
 
 
-if __name__ == "__main__":
+def private_runtime_startup_allowed(argv: list[str]) -> bool:
+    """Gate frozen Windows launches before probing or opening the app."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return True
+    try:
+        from windows_runtime_acceptance import run_windows_startup
+
+        result = run_windows_startup(argv, ROOT, interactive=browser_launch_enabled(),
+                                     localappdata=os.environ.get("LOCALAPPDATA", ""))
+        if result == "declined":
+            return False
+        return result in {"preview-accepted", "already-previewed", "accepted", "already-accepted"}
+    except (OSError, ValueError, RuntimeError, KeyError, ImportError) as exc:
+        show_startup_error(str(exc))
+        return False
+
+
+def main():
     if len(sys.argv) == 2 and sys.argv[1] in {"--check-server", "--wait-for-server"}:
         raise SystemExit(startup_check_cli(sys.argv[1]))
+
+    # The read-only CLI checks above cannot launch or reuse the server.
+    if not private_runtime_startup_allowed(sys.argv[1:]):
+        raise SystemExit(12)
 
     console_print("\n==========================================")
     console_print(f"        {APP_NAME} {APP_VERSION} ({APP_STAGE})")
@@ -1199,3 +1220,7 @@ if __name__ == "__main__":
             raise SystemExit(0)
         show_startup_error(f"{server_conflict_message(probe_current_server())}\n\n{exc}")
         raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

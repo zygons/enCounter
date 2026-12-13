@@ -14,10 +14,13 @@ from pathlib import Path
 import platform as host_platform
 import re
 import ssl
+import shutil
 import subprocess
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
+
+import windows_runtime_acceptance as acceptance
 
 MANIFEST = 'runtime-inventory.json'
 PYTHON_NOTICE = 'Python-LICENSE.txt'
@@ -219,15 +222,91 @@ def windows_version(path):
     return 'not embedded in PE version resource'
 
 
+
+def windows_machine(path):
+    import pefile
+    pe = pefile.PE(str(path), fast_load=True)
+    try:
+        return pe.FILE_HEADER.Machine
+    finally:
+        pe.close()
+
+
+REDIST_PATH = re.compile(r'VC/Redist/MSVC/14\.\d+\.\d+/x64/Microsoft\.VC14\d\.CRT/vcruntime140\.dll')
+
+
+def version_tuple(value):
+    require(bool(re.fullmatch(r'14\.\d+\.\d+\.\d+', value)), 'Invalid Visual C++ runtime version')
+    return tuple(map(int, value.split('.')))
+
+
+def select_windows_redist():
+    script = Path(__file__).resolve().with_name('select_windows_redist.ps1')
+    result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', str(script)],
+                            capture_output=True, text=True, encoding='utf-8', errors='replace')
+    require(result.returncode == 0, 'REDIST verification failed: ' + result.stderr.strip())
+    return json.loads(result.stdout)
+
+
+def validate_redist_record(record):
+    require(bool(REDIST_PATH.fullmatch(record.get('redist_relative', ''))), 'Invalid desktop x64 REDIST provenance')
+    require(bool(re.fullmatch(r'(17|18)\.\d+\.\d+\.\d+', record.get('visual_studio_version', ''))), 'Unreviewed Visual Studio version')
+    require(bool(re.search(r'(?:^|,\s*)O=Microsoft Corporation(?:,|$)', record.get('signer', ''))), 'Missing Microsoft signature evidence')
+    require(bool(re.fullmatch(r'[a-f0-9]{64}', record.get('source_sha256', ''))), 'Invalid REDIST source hash')
+    version_tuple(record.get('version', ''))
+
+
+def prepare_windows_redist(root, entries):
+    """Replace the single collected VC runtime; rely on Win10+ for system CRT/API sets."""
+    paths = [p for p in runtime_files(root, 'windows')
+             if runtime_kind(p.relative_to(root).as_posix(), 'windows') == 'microsoft']
+    vc = [p for p in paths if p.name.lower() == 'vcruntime140.dll']
+    require(len(vc) == 1 and vc[0].parent == root / '_internal', 'Expected exactly one _internal/vcruntime140.dll')
+    for p in paths:
+        name = p.name.lower()
+        require(p.parent == root / '_internal' and (p == vc[0] or name == 'ucrtbase.dll' or name.startswith(('api-ms-win-core-', 'api-ms-win-crt-'))),
+                f'Unexpected Microsoft component: {p.name}; review before packaging')
+    original = toc_source(vc[0].relative_to(root).as_posix(), entries)
+    selected = select_windows_redist()
+    source = Path(selected['path'])
+    record = {key: selected[key] for key in ('redist_relative', 'visual_studio_version', 'signer', 'version')}
+    record['source_sha256'] = selected['sha256']
+    record['source_filename'] = source.name
+    validate_redist_record(record)
+    require(source.as_posix().lower().endswith('/' + record['redist_relative'].lower()), 'REDIST source path mismatch')
+    require(source.is_file() and digest(source) == record['source_sha256'], 'REDIST source changed after signature verification')
+    require(windows_version(source) == record['version'], 'REDIST PE version mismatch')
+    require(windows_machine(source) == 0x8664, 'REDIST PE architecture is not x64')
+    require(version_tuple(record['version']) >= version_tuple(windows_version(original)), 'REDIST runtime is older than the collected runtime')
+    # Copy after PyInstaller so the signed binary is not compressed or altered.
+    shutil.copyfile(source, vc[0])
+    require(digest(vc[0]) == record['source_sha256'], 'Packaged REDIST binary differs from signed source')
+    for p in paths:
+        if p != vc[0]:
+            p.unlink()
+    print(f"Using desktop x64 REDIST runtime {record['version']}; removed {len(paths)-1} Windows system DLLs.")
+    return record
+
 def native_platform():
     return 'windows' if os.name == 'nt' else 'linux'
 
 
+def approved_source_notice(source_root):
+    path = source_root / 'programs' / acceptance.AGREEMENT_FILENAME
+    if acceptance.APPROVED_AGREEMENT is None:
+        require(not path.exists() and not path.is_symlink(), 'Unapproved Windows agreement must remain outside the source tree')
+        return None
+    version, digest_value, _, raw = acceptance.load_approved_agreement(path)
+    return raw, f'enCounter reviewed Windows runtime agreement {version}; SHA-256 {digest_value}'
+
+
 def collect(root, platform, work):
     require(platform == native_platform(), 'Run license collection on the native build OS')
+    terms_notice = approved_source_notice(Path(__file__).resolve().parent.parent) if platform == 'windows' else None
     entries = collect_toc(work)
     output = root / 'licenses'
     require(not output.exists(), 'License directory already exists; use a clean portable folder')
+    redist = prepare_windows_redist(root, entries) if platform == 'windows' else None
     output.mkdir()
     notices = {}
 
@@ -250,9 +329,13 @@ def collect(root, platform, work):
             'Redistribution terms and applicable REDIST list:\n'
             'https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files\n'
             'https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution\n'
+            'https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution\n'
+            'Windows 10 or later supplies the Universal CRT and API-set DLLs.\n'
             'The distributor must establish redistribution rights and applicable downstream terms;\n'
             'this inventory is not a grant of rights or a legal compliance certification.\n'
         ).encode('utf-8'), 'enCounter distribution notice; Microsoft documentation links')
+    if terms_notice is not None:
+        add(acceptance.AGREEMENT_FILENAME, *terms_notice)
     dependency_notices = {}
     props = None
     files = {}
@@ -270,25 +353,24 @@ def collect(root, platform, work):
             for name, data in docs.items():
                 add(name, data, version + ' installed package notice')
             record.update(version=version, notices=sorted(docs), source_filename=source.name, source_sha256=digest(source))
-        elif kind in ('microsoft', 'python-windows-dependency'):
+        elif kind == 'microsoft':
+            record.update(redist, notices=[PYTHON_NOTICE, WINDOWS_NOTICE] + ([acceptance.AGREEMENT_FILENAME] if terms_notice else []))
+        elif kind == 'python-windows-dependency':
             source = toc_source(relative, entries)
-            if kind == 'python-windows-dependency':
-                require(source.resolve().is_relative_to(Path(sys.base_prefix).resolve()), f'{relative} is not from the selected Python installation')
-                # The installed binary LICENSE.txt need not list each dependency.
-                # Preserve it unchanged and collect the matching upstream dependency license.
-                dependency = windows_dependency(path)
-                if dependency not in dependency_notices:
-                    if props is None:
-                        props, props_origin = upstream_python('PCbuild/python.props')
-                    version, data, origin = windows_dependency_notice(dependency, props)
-                    name = WINDOWS_DEP_NOTICES[dependency]
-                    add(name, data, origin)
-                    dependency_notices[dependency] = (version, name)
-                version, name = dependency_notices[dependency]
-                record.update(cpython_dependency_version=version, cpython_build_metadata=props_origin)
-                refs = [PYTHON_NOTICE, PYTHON_DOC, name]
-            else:
-                refs = [PYTHON_NOTICE, WINDOWS_NOTICE]
+            require(source.resolve().is_relative_to(Path(sys.base_prefix).resolve()), f'{relative} is not from the selected Python installation')
+            # The installed binary LICENSE.txt need not list each dependency.
+            # Preserve it unchanged and collect the matching upstream dependency license.
+            dependency = windows_dependency(path)
+            if dependency not in dependency_notices:
+                if props is None:
+                    props, props_origin = upstream_python('PCbuild/python.props')
+                version, data, origin = windows_dependency_notice(dependency, props)
+                name = WINDOWS_DEP_NOTICES[dependency]
+                add(name, data, origin)
+                dependency_notices[dependency] = (version, name)
+            version, name = dependency_notices[dependency]
+            record.update(cpython_dependency_version=version, cpython_build_metadata=props_origin)
+            refs = [PYTHON_NOTICE, PYTHON_DOC, name]
             record.update(version=windows_version(source), source_filename=source.name, source_sha256=digest(source), notices=refs)
         else:
             record.update(version=py_version, notices=[PYTHON_NOTICE, PYTHON_DOC])
@@ -317,6 +399,12 @@ def audit(root, platform):
     required = {PYTHON_NOTICE, PYTHON_DOC, PYINSTALLER_NOTICE}
     if platform == 'windows':
         required.add(WINDOWS_NOTICE)
+    if platform == 'windows' and acceptance.APPROVED_AGREEMENT is not None:
+        required.add(acceptance.AGREEMENT_FILENAME)
+        acceptance.load_approved_agreement(output / acceptance.AGREEMENT_FILENAME)
+    else:
+        require(not any(name.casefold() == acceptance.AGREEMENT_FILENAME.casefold() for name in notices),
+                'Unapproved or non-Windows agreement in runtime inventory')
     require(required <= notices.keys(), 'Missing required runtime notices')
     require({p.name for p in output.iterdir()} == set(notices) | {MANIFEST}, 'Unexpected or missing runtime notice files')
     for name, entry in notices.items():
@@ -331,6 +419,9 @@ def audit(root, platform):
     files = manifest['files']
     actual = {p.relative_to(root).as_posix(): p for p in runtime_files(root, platform)}
     require(set(actual) == set(files), 'Runtime inventory does not match packaged files')
+    if platform == 'windows':
+        microsoft = [r.lower() for r in actual if runtime_kind(r, platform) == 'microsoft']
+        require(microsoft == ['_internal/vcruntime140.dll'], 'Expected only the verified desktop x64 VC runtime; no bundled Windows system DLLs')
     for relative, path in actual.items():
         item = files[relative]
         kind = runtime_kind(relative, platform)
@@ -343,6 +434,10 @@ def audit(root, platform):
             require(PYINSTALLER_NOTICE in refs, 'Missing bootloader notice reference')
         elif kind == 'microsoft':
             require({PYTHON_NOTICE, WINDOWS_NOTICE} <= refs, f'Missing Microsoft notice: {relative}')
+            if acceptance.APPROVED_AGREEMENT is not None:
+                require(acceptance.AGREEMENT_FILENAME in refs, 'Missing reviewed Windows agreement reference')
+            validate_redist_record(item)
+            require(item['source_sha256'] == item['sha256'], 'Packaged REDIST runtime differs from source')
         elif kind == 'python-windows-dependency':
             dependency = windows_dependency(path)
             name = WINDOWS_DEP_NOTICES[dependency]
