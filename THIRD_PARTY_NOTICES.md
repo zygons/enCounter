@@ -10,6 +10,12 @@ Windows and Linux standalone builds may be created using PyInstaller. PyInstalle
 
 Packaged standalone builds may include components of the Python runtime. Python is distributed under its own license terms by the Python Software Foundation and other contributors. See https://docs.python.org/3.12/license.html for Python 3.12 (the CI build series). Other runtime versions and bundled libraries have their own applicable notices. The actual runtime license and copyright notices must accompany distributed components as required; this overview is not a substitute for those notices.
 
+## Portable runtime notices
+
+Portable builds include a `licenses/` directory with runtime license and copyright documents and a hashed `runtime-inventory.json`. The inventory identifies the actual build-specific components and versions; do not assume the two platforms use identical Python or library versions. The Alpha 4 candidate packages were audited for the presence and integrity of these files. See [Portable runtime licenses and build provenance](docs/PORTABLE_RUNTIME_LICENSES.md) for collection and distribution requirements.
+
+The Windows package includes Microsoft runtime components governed by the applicable Microsoft terms and the additional Windows conditions in the bundled Python license. These are separate from enCounter's MIT terms. Inclusion of the notices does not establish redistribution authorization or replace any required downstream terms. Confirm those requirements before redistribution.
+
 ## Node.js
 
 Node.js is used only as an optional development/test runtime for the repository's automated JavaScript tests. Node.js is not required by packaged enCounter users and is distributed under its own license terms.

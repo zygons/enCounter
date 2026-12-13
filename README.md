@@ -66,7 +66,7 @@
 - External backup health and ordering, safer atomic disk writes, and asset/Compendium concurrency protection.
 - Exclusive DM Console control within the same browser profile and origin, hardened local server requests and version-aware launcher startup.
 
-The database and backup schema remain version 3. See the [Alpha 4 release notes](docs/RELEASE_NOTES_0.4.0-alpha.1.md) for details. Windows portable acceptance testing and automated Windows/Linux builds have passed on the Alpha 4 release candidate. Final documentation, distribution licensing review and publication are still pending.
+The database and backup schema remain version 3. See the [Alpha 4 release notes](docs/RELEASE_NOTES_0.4.0-alpha.1.md) for details. Windows portable acceptance testing and automated Windows/Linux builds have passed on the Alpha 4 release candidate. Both portable archives at candidate commit `8a7a4c4` passed independent checksum, content and runtime-notice inventory verification. Final redistribution permissions, artwork review and publication are still pending.
 
 ## What's new in 0.3.0-alpha.1
 
@@ -120,7 +120,7 @@ Highlights include:
 
 ## Screenshots
 
-The Alpha 4 **enCounter User Guide** is available at [`docs/enCounter User Guide.pdf`](docs/enCounter%20User%20Guide.pdf). It includes updated workflow illustrations; some figures are demonstration captures or labeled older references.
+The Alpha 4 **enCounter User Guide** is available at [`docs/enCounter User Guide.pdf`](docs/enCounter%20User%20Guide.pdf). It includes updated Alpha 4 screenshots and demonstration illustrations.
 
 The `docs/images/` folder may also contain screenshots retained from earlier Alpha documentation and should not be treated as the authoritative Alpha 4 interface reference.
 
@@ -264,7 +264,7 @@ node --test tests/*.test.js
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-The Alpha 4 candidate contains 304 JavaScript and 69 Python regression tests (373 total). GitHub Actions runs both suites on Windows and Linux before packaging, verifies all 20 theme artwork files, audits the compressed archives, checks SHA-256 files and smoke-tests the portable executables. On Windows, the symbolic-link test may skip when the required privilege is unavailable. The separate browser checks in `tests/check_*_browser.py` use temporary databases and must be run interactively; verify the displayed pass counts and cleanup message. See [CONTRIBUTING.md](CONTRIBUTING.md) for verification guidance.
+The Alpha 4 candidate contains 305 JavaScript and 85 Python regression tests (390 total). GitHub Actions runs both suites on Windows and Linux before packaging, verifies all 20 theme artwork files, audits the compressed archives, checks SHA-256 files and smoke-tests the portable executables. On Windows, the symbolic-link test may skip when the required privilege is unavailable. The separate browser checks in `tests/check_*_browser.py` use temporary databases and must be run interactively; verify the displayed pass counts and cleanup message. See [CONTRIBUTING.md](CONTRIBUTING.md) for verification guidance.
 
 ## Data and privacy
 
@@ -287,7 +287,7 @@ The GitHub repository contains source code and build files. Compiled Windows and
 
 enCounter is released under the **MIT License**. See [`LICENSE`](LICENSE).
 
-The MIT License permits use, modification, redistribution, sublicensing, and commercial use, provided the required copyright and license notice is retained. enCounter is provided without warranty as described in the license.
+The MIT License permits use, modification, redistribution, sublicensing, and commercial use of the MIT-licensed enCounter material, provided the required copyright and license notice is retained. enCounter is provided without warranty as described in the license. Bundled runtime components retain their own terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), the [runtime licensing guide](docs/PORTABLE_RUNTIME_LICENSES.md), and `licenses/` in the portable distribution.
 
 Copyright © 2026 **Zygons**.
 

@@ -31,13 +31,17 @@ All notable changes to enCounter will be documented here.
 - Run JavaScript and Python regression suites on both Windows and Linux before portable packaging.
 - Audit all 20 theme artwork files, version references, bundled documentation and compressed package contents; reject unexpected user assets and runtime data.
 - Generate cross-platform ASCII/LF SHA-256 checksum files and verify package integrity; reject incorrect checksum formatting.
+- Collect version-specific runtime license notices and a hashed runtime inventory for both portable platforms; audit their presence and integrity in the final archive.
+- Standardize Windows ZIP paths to forward slashes and preserve required empty directories.
+- Prevent readiness probes from competing with the server for its port; improve headless launcher diagnostics.
+- Add responsive padding and borders to the Timer configuration panel across all four themes.
 
 #### Compatibility and verification
 
 - IndexedDB and backup schema remain version 3; export data and copy local media separately before upgrading.
-- Regression suite: 304 JavaScript tests and 69 Python tests (373 total) passed in the Linux source-test environment. The Windows/Linux CI matrix and both portable build jobs succeeded at candidate commit `51bb2b3`; exact CI pass/skip counts are not recorded here. The Windows symbolic-link test may skip if privileges are unavailable.
+- Regression suite: 305 JavaScript tests and 85 Python tests (390 total) passed in the Linux source-test environment. The Windows/Linux CI matrix and both portable build jobs succeeded at candidate commit `8a7a4c4`; exact CI pass/skip counts are not recorded here. The Windows symbolic-link test may skip if privileges are unavailable.
 - Local Windows portable installation, acceptance testing and direct SHA-256 verification passed. Native Linux automated packaging and executable smoke testing passed in CI; full interactive Linux desktop/audio testing remains unverified.
-- Updated Alpha 4 User Guide and workflow documentation. Guide figures include labeled illustrative captures and older timer references. Final media-rights and bundled-runtime license review remain pending before publication.
+- Updated Alpha 4 User Guide and workflow documentation, replaced applicable screenshots, and compressed the 35-page guide. Both candidate portable archives passed independent checksum, runtime-notice inventory and source-content audits. Final redistribution permissions and demonstration-media rights remain pending before publication.
 
 ## 0.3.0-alpha.1 - 2026-11-08
 
