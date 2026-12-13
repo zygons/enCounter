@@ -85,7 +85,7 @@ test("Run workspace visual polish keeps control rhythm and focus states consiste
   const html = read("programs/app/index.html");
   const css = read("programs/app/css/workspace-layout.css");
 
-  assert.match(html, /workspace-layout\.css\?v=alpha3-phase3-1-13-4a/);
+  assert.match(html, /workspace-layout\.css\?v=/);
   assert.match(css, /PHASE 3\.1\.13\.4 — RUN WORKSPACE VISUAL POLISH/);
   assert.match(css, /\.combatant-quick-actions\s*\{[^}]*border-top:/s);
   assert.match(css, /\.encounter-control-rail \.rail-section-heading\s*\{[^}]*min-height:\s*34px/s);

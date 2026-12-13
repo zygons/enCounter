@@ -11,7 +11,7 @@ const css = read('programs/app/css/theme-artwork.css');
 test('graphical artwork is scoped to the DM console, not the Player Display', () => {
   const dm = read('programs/app/index.html');
   const player = read('programs/app/display.html');
-  assert.match(dm, /theme-artwork\.css\?v=alpha3-graphical-2/);
+  assert.match(dm, /theme-artwork\.css\?v=/);
   assert.match(dm, /id="runEncounterBanner"/);
   assert.doesNotMatch(player, /theme-artwork\.css|runEncounterBanner/);
   assert.doesNotMatch(css, /body\.player-body/);

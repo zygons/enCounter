@@ -86,7 +86,7 @@ test("Show Scene automatically starts prepared scene audio when configured", () 
 
   assert.match(js, /displayMode === "scene"/);
   assert.match(js, /this\.hasSceneAudio\(encounter\.soundscape\)/);
-  assert.match(js, /await ENC\.audio\?\.playScene\(\)/);
+  assert.match(js, /audioTransition = ENC\.audio\?\.playScene\(\)/);
 });
 
 test("Start Combat automatically switches to prepared combat audio when enabled", () => {
@@ -94,7 +94,7 @@ test("Start Combat automatically switches to prepared combat audio when enabled"
 
   assert.match(js, /autoSwitchToCombat !== false/);
   assert.match(js, /this\.hasCombatAudio\(encounter\.soundscape\)/);
-  assert.match(js, /await ENC\.audio\?\.playCombat\(\)/);
+  assert.match(js, /audioTransition = ENC\.audio\?\.playCombat\(\)/);
 });
 
 test("prepared media save uses canonical presentation and exact persistence verification", () => {
@@ -112,7 +112,7 @@ test("prepared media save uses canonical presentation and exact persistence veri
   assert.match(encounters, /ENC\.applyEncounterPresentation\(loaded\)/);
   assert.match(encounters, /ENC\.applyEncounterPresentation\(encounter\)/);
   assert.match(html, /js\/core\/config\.js\?v=/);
-  assert.match(html, /js\/modules\/encounter-setup\.js\?v=alpha3-3-3-5-1/);
+  assert.match(html, /js\/modules\/encounter-setup\.js\?v=/);
 });
 
 
@@ -125,6 +125,6 @@ test("newly imported assets refresh the saved Encounter Setup selectors without 
   assert.match(setup, /const sceneImage = sceneSelect\?\.value \|\| ""/);
   assert.match(setup, /const combatImage = combatSelect\?\.value \|\| ""/);
   assert.match(main, /ENC\.encounterSetupUI\?\.refreshAssetOptions\?\.\(\)/);
-  assert.match(html, /js\/modules\/encounter-setup\.js\?v=alpha3-3-3-5-1/);
-  assert.match(html, /js\/main\.js\?v=alpha3-phase3-1-14-2/);
+  assert.match(html, /js\/modules\/encounter-setup\.js\?v=/);
+  assert.match(html, /js\/main\.js\?v=/);
 });

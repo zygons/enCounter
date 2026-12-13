@@ -12,7 +12,7 @@ const ENC = window.ENC;
 ======================================== */
 
 ENC.APP_NAME = "enCounter";
-ENC.APP_VERSION = "0.3.0-alpha.1";
+ENC.APP_VERSION = "0.4.0-alpha.1";
 ENC.APP_STAGE = "Alpha";
 
 /*
@@ -749,6 +749,7 @@ ENC.createDefaultEncounter = function () {
 
 ENC.isMeaningfulEncounter = function (encounter) {
   if (!encounter) return false;
+  const soundscape = ENC.normalizeEncounterPresentation(encounter.presentation, encounter).soundscape;
   return Boolean(
     (encounter.combatants || []).length > 0 ||
     Number(encounter.round || 1) > 1 ||
@@ -756,11 +757,12 @@ ENC.isMeaningfulEncounter = function (encounter) {
     Boolean(encounter.background) ||
     Boolean(encounter.display?.sceneImage) ||
     Boolean(encounter.display?.combatImage) ||
-    Boolean(encounter.soundscape?.scene?.music?.asset) ||
-    Boolean(encounter.soundscape?.combat?.music?.asset) ||
-    Boolean(
-      encounter.soundscape?.scene?.ambience?.some?.((track) => track.asset),
-    ) ||
+    Boolean(soundscape.scene.music.asset || soundscape.combat.music.asset) ||
+    soundscape.scene.ambience.some(track => track.asset) ||
+    soundscape.combat.ambience.some(track => track.asset) ||
+    soundscape.cues.some(track => track.asset) ||
+    Object.values(soundscape.eventTriggers).some(track => track?.asset) ||
+    Boolean(encounter.sourceEncounterId) ||
     !ENC.isDefaultTimerConfig(encounter.timer) ||
     String(encounter.name || "")
       .trim()

@@ -6,6 +6,60 @@
 
 ENC.backup = {
   externalTimer: null,
+  externalQueue: Promise.resolve(),
+  externalPending: 0,
+  externalHealth: { state: "unknown", lastSuccessfulAt: null },
+  externalHealthRevision: 0,
+  externalEnabled: null,
+
+  renderExternalHealth() {
+    if (typeof document === "undefined") return;
+    const status = document.getElementById("externalBackupStatus");
+    const date = document.getElementById("externalBackupLastSuccess");
+    const button = document.getElementById("writeExternalBackupBtn");
+    const enabled = this.externalEnabled ?? ENC.settingsUI?.settings?.externalBackup;
+    const health = this.externalHealth;
+    const state = enabled === false ? "disabled" : this.externalPending ? "writing" : health.state;
+    const labels = {
+      disabled: "Disabled", unknown: "Not checked yet", writing: "Backup in progress…",
+      ready: "Latest disk backup verified", missing: "No disk backup yet",
+      invalid: "Latest disk backup is unreadable or invalid",
+      unavailable: "Disk backup status unavailable", failed: "Last backup attempt failed",
+      historyWarning: "Latest backup saved; hourly history update failed",
+    };
+    if (status) {
+      status.textContent = labels[state] || labels.unknown;
+      status.dataset.state = state;
+    }
+    if (date) {
+      const time = Date.parse(health.lastSuccessfulAt || "");
+      date.textContent = Number.isFinite(time) ? new Date(time).toLocaleString() : "Not available";
+    }
+    if (button) button.disabled = enabled === false || this.externalPending > 0;
+  },
+
+  async refreshExternalHealth(enabled) {
+    if (typeof enabled === "boolean") this.externalEnabled = enabled;
+    this.renderExternalHealth();
+    const revision = ++this.externalHealthRevision;
+    if (this.externalPending) return;
+    let next;
+    try {
+      const response = await fetch("/api/backup/status", { cache: "no-store" });
+      if (!response.ok) throw new Error("Backup status unavailable");
+      next = await response.json();
+      if (!["ready", "missing", "invalid"].includes(next.state)) throw new Error("Invalid backup status");
+    } catch (error) {
+      next = { state: "unavailable", lastSuccessfulAt: this.externalHealth.lastSuccessfulAt };
+    }
+    if (revision !== this.externalHealthRevision || this.externalPending) return;
+    // A read-only status check must not hide a failed write in this session.
+    if (["failed", "historyWarning"].includes(this.externalHealth.state) && next.state === "ready") {
+      next.state = this.externalHealth.state;
+    }
+    this.externalHealth = next;
+    this.renderExternalHealth();
+  },
 
   safeFilename(value, fallback = "enCounter-export") {
     const cleaned = String(value || "")
@@ -85,12 +139,33 @@ ENC.backup = {
 
   scheduleExternalBackup() {
     clearTimeout(this.externalTimer);
-    this.externalTimer = setTimeout(() => this.writeExternalBackup(), 1200);
+    this.externalTimer = setTimeout(() => {
+      this.externalTimer = null;
+      this.writeExternalBackup();
+    }, 1200);
   },
 
-  async writeExternalBackup() {
+  writeExternalBackup() {
+    // Serialize both the export and HTTP submission. Capturing a payload before
+    // entering the queue could let an old snapshot overwrite a newer one.
+    if (this.externalTimer !== null && typeof clearTimeout === "function") clearTimeout(this.externalTimer);
+    this.externalTimer = null;
+    this.externalHealthRevision++;
+    this.externalPending++;
+    this.renderExternalHealth();
+    const operation = this.externalQueue.then(() => this.performExternalBackup());
+    const settled = operation.finally(() => {
+      this.externalPending--;
+      this.renderExternalHealth();
+    });
+    this.externalQueue = settled.catch(() => false);
+    return settled;
+  },
+
+  async performExternalBackup() {
     try {
       const settings = await ENC.db.getSettings();
+      this.externalEnabled = Boolean(settings.externalBackup);
       if (!settings.externalBackup) return false;
       const payload = await ENC.db.exportDatabase(false);
       const response = await fetch("/api/backup", {
@@ -98,12 +173,20 @@ ENC.backup = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!response.ok) {
-        console.warn("External backup request failed:", await response.text());
-      }
-      return response.ok;
+      if (!response.ok) throw new Error(`Backup request failed (${response.status || "unknown status"})`);
+      // Older compatible servers may not supply the timestamp or warning.
+      const result = typeof response.json === "function" ? await response.json() : {};
+      this.externalHealth = {
+        state: result.historyWarning ? "historyWarning" : "ready",
+        lastSuccessfulAt: result.lastSuccessfulAt || new Date().toISOString(),
+      };
+      if (result.historyWarning) ENC.app?.toast?.("Latest disk backup saved; hourly history update failed. See Data & Tools.");
+      return true;
     } catch (error) {
       console.warn("External backup unavailable", error);
+      const alreadyFailed = this.externalHealth.state === "failed";
+      this.externalHealth = { ...this.externalHealth, state: "failed" };
+      if (!alreadyFailed) ENC.app?.toast?.("External backup failed. Check Data & Tools. Your browser data is separate.");
       return false;
     }
   },

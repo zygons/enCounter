@@ -40,9 +40,16 @@ ENC.soundscapeUI = {
       option.textContent = `${item.category.replace("sounds/", "")} / ${item.name}`;
       select.appendChild(option);
     }
-    if ([...select.options].some((option) => option.value === selected)) {
-      select.value = selected;
+    // Never silently erase a saved selection if the asset inventory is stale
+    // or the file is temporarily missing. Keep it visible for repair.
+    const safeSelected = ENC.sanitizeAudioUrl(selected);
+    if (safeSelected && ![...select.options].some(option => option.value === safeSelected)) {
+      const missing = document.createElement("option");
+      missing.value = safeSelected;
+      missing.textContent = `Unavailable: ${safeSelected.split("/").pop()}`;
+      select.appendChild(missing);
     }
+    select.value = safeSelected || "";
   },
 
   refreshAudioSelects() {
@@ -298,7 +305,7 @@ ENC.soundscapeUI = {
     const volume = document.getElementById(`${prefix}Volume`);
     const behaviorSelect = document.getElementById(`${prefix}Behavior`);
     const combatVolume = document.getElementById(`${prefix}CombatVolume`);
-    if (asset) asset.value = track.asset || "";
+    if (asset) this.populateAudioSelect(asset, track.asset || "");
     if (volume) volume.value = Math.round(Number(track.volume ?? 0.4) * 100);
     if (behaviorSelect) behaviorSelect.value = track.combatBehavior || behavior;
     if (combatVolume) combatVolume.value = Math.round(Number(track.combatVolume ?? 0.15) * 100);
@@ -327,7 +334,7 @@ ENC.soundscapeUI = {
       const asset = document.getElementById(`cue${index}Asset`);
       const volume = document.getElementById(`cue${index}Volume`);
       if (name) name.value = cue.name || `Cue ${index}`;
-      if (asset) asset.value = cue.asset || "";
+      if (asset) this.populateAudioSelect(asset, cue.asset || "");
       if (volume) volume.value = Math.round(Number(cue.volume ?? 0.8) * 100);
     });
     this.refreshAudioSelects();
@@ -350,15 +357,40 @@ ENC.soundscapeUI = {
   renderStatus() {
     const status = document.getElementById("soundscapeStatus");
     const live = document.getElementById("encounterAudioStatus");
-    const label = ENC.audio?.mode === "scene" ? "SCENE AUDIO PLAYING" : ENC.audio?.mode === "combat" ? "COMBAT AUDIO PLAYING" : "AUDIO STOPPED";
+    const mode = ENC.audio?.mode;
+    const intent = ENC.audio?.intent || mode;
+    const label = ENC.audio?.starting && intent !== "stopped"
+      ? `${intent.toUpperCase()} AUDIO STARTING…`
+      : mode === "scene" ? "SCENE AUDIO PLAYING" : mode === "combat" ? "COMBAT AUDIO PLAYING" : "AUDIO STOPPED";
     if (status) status.textContent = label;
     if (live) live.textContent = label;
   },
 
+  // The working encounter presentation is canonical on save/load and phase
+  // changes. Mirror live audio edits there without modifying the source template.
+  applyWorkingMix(next) {
+    const encounter = ENC.combat?.encounter;
+    if (!encounter) return;
+    encounter.soundscape = ENC.normalizeSoundscape(next);
+    encounter.presentation = ENC.normalizeEncounterPresentation(encounter.presentation, encounter);
+    encounter.presentation.soundscape = ENC.deepClone(encounter.soundscape);
+    ENC.audio.setSoundscape(encounter.soundscape);
+    return encounter.soundscape;
+  },
+
+  setLiveMasterVolume(value) {
+    ENC.audio.setMasterVolume(value);
+    const encounter = ENC.combat?.encounter;
+    if (!encounter) return;
+    const master = ENC.audio.soundscape.masterVolume;
+    encounter.soundscape.masterVolume = master;
+    encounter.presentation = ENC.normalizeEncounterPresentation(encounter.presentation, encounter);
+    encounter.presentation.soundscape.masterVolume = master;
+  },
+
   async save() {
     if (!ENC.combat?.encounter) return;
-    ENC.combat.encounter.soundscape = this.collect();
-    ENC.audio.setSoundscape(ENC.combat.encounter.soundscape);
+    this.applyWorkingMix(this.collect());
     await ENC.combat.save("soundscape updated");
     this.renderStatus();
     ENC.encounterUI?.renderCues?.();
@@ -366,14 +398,12 @@ ENC.soundscapeUI = {
   },
 
   async previewScene() {
-    ENC.combat.encounter.soundscape = this.collect();
-    ENC.audio.setSoundscape(ENC.combat.encounter.soundscape);
+    this.applyWorkingMix(this.collect());
     try { await ENC.audio.playScene(); this.renderStatus(); } catch (error) { ENC.app.toast(error.message); }
   },
 
   async previewCombat() {
-    ENC.combat.encounter.soundscape = this.collect();
-    ENC.audio.setSoundscape(ENC.combat.encounter.soundscape);
+    this.applyWorkingMix(this.collect());
     try { await ENC.audio.playCombat(); this.renderStatus(); } catch (error) { ENC.app.toast(error.message); }
   },
 
@@ -391,7 +421,7 @@ ENC.soundscapeUI = {
     [1, 2, 3].forEach((index) => document.getElementById(`playCue${index}Btn`)?.addEventListener("click", () => this.playCue(index)));
     this.bindEventSoundEditor("combatEventSoundCards", "addCombatEventSoundBtn", { preview: true });
 
-    document.getElementById("soundscapeMasterVolume")?.addEventListener("input", (event) => ENC.audio.setMasterVolume(Number(event.target.value) / 100));
+    document.getElementById("soundscapeMasterVolume")?.addEventListener("input", (event) => this.setLiveMasterVolume(Number(event.target.value) / 100));
 
     document.getElementById("uploadAudioBtn")?.addEventListener("click", async () => {
       const file = document.getElementById("audioUploadFile")?.files[0];

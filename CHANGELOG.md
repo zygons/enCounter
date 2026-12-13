@@ -4,7 +4,36 @@ All notable changes to enCounter will be documented here.
 
 ## Unreleased
 
-No changes recorded yet.
+### 0.4.0-alpha.1 — Alpha 4 (development)
+
+#### Added
+
+- Automatic Combat Event Sounds with per-encounter event mappings, multiple events per sound, individual volume controls, previews and a global enable switch.
+- Emerald Grove theme and graphical banner/corner artwork for Original, Sci-Fi, Fantasy and Emerald Grove.
+- Hide-on-add combatant controls, encounter-name visibility and refinements to visible combatant status and Player Display privacy.
+- Exclusive DM Console control using browser Web Locks, with a waiting-console handoff.
+- External disk backup health, last successful backup timestamp, Back Up Now control and a shutdown warning when backup fails.
+- Distinct Ready, Saving, Saved and Save Failed states.
+
+#### Changed and fixed
+
+- Corrected Scene/Combat playback startup after resuming an encounter, fade cancellation, master-volume behavior, background-tab fades, stalled playback and rapid phase transitions.
+- Preserved live mix and event-sound configuration across encounter transitions; retained saved selections while asset lists load.
+- Corrected Compendium preview overlap and decorative corner artwork obscuring text.
+- Improved asset filename allocation, atomic file writes and Compendium cache concurrency.
+- Wait for database transaction completion before reporting success; prevent overlapping saves from hiding failures.
+- Use a single read-only transaction for consistent full database exports; serialize automatic backup generation and submission.
+- Validate backup structure, schema, record IDs and nested data; abort failed import transactions; preserve recovery snapshots when omitted from automatic backups.
+- Validate disk backups before publishing or restoring them; preserve existing valid backups on failed writes.
+- Strengthen localhost Host/Origin checks, cross-site write protection, static file restrictions and safe rendering of user-supplied values.
+- Verify application version, server protocol and installation identity at startup; reject incompatible running servers without forced termination and improve Windows port detection.
+- Align application version, executable metadata and browser cache identifiers with Alpha 4.
+
+#### Compatibility and verification
+
+- IndexedDB and backup schema remain version 3; export data and copy local media separately before upgrading.
+- Development regression suite: 304 JavaScript tests and 58 Python tests planned for this checkpoint; verify results on each target platform. Separate browser integration checks also exist.
+- Updated Alpha 4 User Guide and workflow documentation. Final screenshots, release verification, CI integration and portable-build verification remain pending.
 
 ## 0.3.0-alpha.1 - 2026-11-08
 

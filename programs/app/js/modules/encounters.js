@@ -83,7 +83,11 @@ ENC.encounterUI = {
   fillSavedSelect(select, items, placeholder, selected = "") {
     if (!select) return;
 
-    select.innerHTML = `<option value="">${placeholder}</option>`;
+    const placeholderOption = document.createElement("option");
+    placeholderOption.value = "";
+    placeholderOption.textContent = placeholder;
+    select.replaceChildren(placeholderOption);
+    select.value = "";
 
     for (const encounter of items) {
       const option = document.createElement("option");
@@ -202,6 +206,8 @@ ENC.encounterUI = {
 
     if (ENC.soundscapeUI?.collect) {
       encounter.soundscape = ENC.soundscapeUI.collect();
+      encounter.presentation = ENC.normalizeEncounterPresentation(encounter.presentation, encounter);
+      encounter.presentation.soundscape = ENC.deepClone(encounter.soundscape);
       ENC.audio?.setSoundscape(encounter.soundscape);
     }
 
@@ -640,6 +646,8 @@ ENC.encounterUI = {
 
     const previousPhase = encounter.phase || "prepared";
     const transition = String(options.transition || "");
+    let audioTransition = null;
+    const audioIntent = ENC.audio?.intent || ENC.audio?.mode;
 
     // Re-apply the prepared template presentation at the moment it is used.
     // This prevents a stale live-control field from dropping saved media.
@@ -672,7 +680,8 @@ ENC.encounterUI = {
        */
       if (
         encounter.soundscape?.autoSwitchToCombat !== false &&
-        (this.hasCombatAudio(encounter.soundscape) || ENC.audio?.mode === "scene")
+        audioIntent !== "combat" &&
+        (this.hasCombatAudio(encounter.soundscape) || audioIntent === "scene")
       ) {
         try {
           /*
@@ -681,7 +690,7 @@ ENC.encounterUI = {
            * Scene ambience applies its continue / duck / stop behavior even
            * when no dedicated Combat track is configured.
            */
-          await ENC.audio?.playCombat();
+          audioTransition = ENC.audio?.playCombat()?.catch(error => ENC.app.toast(error.message));
         } catch (error) {
           ENC.app.toast(error.message);
         }
@@ -698,13 +707,13 @@ ENC.encounterUI = {
          * return-to-scene audio is disabled. Explicit Show Scene remains a
          * separate DM action and can still start Scene audio on demand.
          */
-        if (ENC.audio?.mode !== "stopped") ENC.audio?.stopAll();
+        if (audioIntent !== "stopped") ENC.audio?.stopAll();
       } else if (
         this.hasSceneAudio(encounter.soundscape) &&
-        ENC.audio?.mode !== "scene"
+        audioIntent !== "scene"
       ) {
         try {
-          await ENC.audio?.playScene();
+          audioTransition = ENC.audio?.playScene()?.catch(error => ENC.app.toast(error.message));
         } catch (error) {
           ENC.app.toast(error.message);
         }
@@ -713,17 +722,17 @@ ENC.encounterUI = {
       phase === "scene" &&
       displayMode === "standby" &&
       encounter.soundscape?.returnToSceneAfterCombat &&
-      ENC.audio?.mode === "combat"
+      audioIntent === "combat"
     ) {
       try {
-        await ENC.audio?.returnToScene();
+        audioTransition = ENC.audio?.returnToScene()?.catch(error => ENC.app.toast(error.message));
       } catch (error) {
         ENC.app.toast(error.message);
       }
     }
 
-    await ENC.combat.save(`phase changed: ${phase}`);
-
+    // Persist and render combat state independently of slow media startup.
+    const saving = ENC.combat.save(`phase changed: ${phase}`);
     ENC.combat.render();
 
     if (phase === "combat") {
@@ -732,18 +741,27 @@ ENC.encounterUI = {
 
     ENC.soundscapeUI?.renderStatus?.();
     this.renderPhase();
+    await saving;
+    const audioResult = await audioTransition;
+    if (audioResult?.failed && !audioResult.cancelled && ENC.combat.encounter === encounter && encounter.phase === phase) {
+      ENC.app.toast("Some configured audio tracks could not play. Check the audio files and retry.");
+    }
   },
 
   async startSceneAudio() {
     const encounter = ENC.combat?.encounter;
     if (!encounter) return;
 
+    ENC.applyEncounterPresentation(encounter);
     ENC.audio.setSoundscape(encounter.soundscape);
+    // Repeated clicks while a track is starting should not restart its load.
+    if (ENC.audio.intent === "scene" && ENC.audio.starting) return;
 
     try {
-      await ENC.audio.playScene();
+      const result = await ENC.audio.playScene();
       ENC.soundscapeUI?.renderStatus?.();
-      ENC.app.toast("Scene soundscape started.");
+      if (result?.cancelled) return;
+      ENC.app.toast(result?.failed ? "Scene audio started; some tracks could not play." : "Scene soundscape started.");
     } catch (error) {
       ENC.app.toast(error.message);
     }

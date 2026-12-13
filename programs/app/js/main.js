@@ -1306,7 +1306,13 @@ ENC.app = {
 
         try {
           await this.persistRuntimeTimerCheckpoint();
-          await ENC.backup.writeExternalBackup();
+          const backedUp = await ENC.backup.writeExternalBackup();
+          if (!backedUp && ENC.backup.externalHealth?.state === "failed" &&
+              ENC.backup.externalEnabled !== false &&
+              !confirm("External backup failed. Exit anyway? Your browser data is separate; you can cancel and export a JSON backup first.")) {
+            exitButton.disabled = false;
+            return;
+          }
 
           const response = await fetch("/api/shutdown", {
             method: "POST",
@@ -1451,22 +1457,20 @@ ENC.app = {
     const mb = (bytes) =>
       bytes == null ? "Unknown" : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-    document.getElementById("storageStatus").innerHTML = `
-      <p>
-        <strong>Persistent storage:</strong>
-        ${status.persisted ? "Enabled" : "Not yet granted"}
-      </p>
-
-      <p>
-        <strong>Browser storage used:</strong>
-        ${mb(status.usage)}
-      </p>
-
-      <p>
-        <strong>Estimated quota:</strong>
-        ${mb(status.quota)}
-      </p>
-    `;
+    const container = document.getElementById("storageStatus");
+    const rows = [
+      ["Persistent storage:", status.persisted ? "Enabled" : "Not yet granted"],
+      ["Browser storage used:", mb(status.usage)],
+      ["Estimated quota:", mb(status.quota)],
+    ];
+    container.replaceChildren(...rows.map(([label, value]) => {
+      const row = document.createElement("p");
+      const heading = document.createElement("strong");
+      heading.textContent = label;
+      row.append(heading, document.createTextNode(` ${value}`));
+      return row;
+    }));
+    await ENC.backup.refreshExternalHealth?.(ENC.settingsUI?.settings?.externalBackup);
   },
 
   async renderSnapshots() {
@@ -1554,6 +1558,15 @@ ENC.app = {
   },
 
   bindDataTools() {
+    document.getElementById("writeExternalBackupBtn")?.addEventListener("click", async () => {
+      try {
+        await this.persistRuntimeTimerCheckpoint();
+        if (await ENC.backup.writeExternalBackup()) this.toast("Latest external backup saved. See Data & Tools for status.");
+      } catch (error) {
+        this.toast("Unable to prepare external backup.");
+      }
+    });
+
     document
       .getElementById("exportLibraryBtn")
       .addEventListener("click", async () => {
@@ -1868,6 +1881,7 @@ ENC.app = {
     await ENC.libraryUI.load();
 
     await ENC.combat.load();
+    ENC.applyEncounterPresentation(ENC.combat.encounter);
 
     this.playerDisplayMode = this.getSafeStartupPlayerDisplayMode(ENC.combat.encounter);
     this.playerDisplayPaused = this.playerDisplayMode === "standby";

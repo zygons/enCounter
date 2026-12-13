@@ -10,11 +10,16 @@ window.ENC = window.ENC || {};
   "use strict";
 
   const active = new Map();
-  const cuePlayers = new Set();
+  const retiring = new Set();
+  const cuePlayers = new Map();
   let mode = "stopped";
+  let intent = "stopped";
+  let starting = false;
+  let operation = 0;
   let resumeSceneAfterCombat = false;
   let soundscape = ENC.createDefaultSoundscape();
   let stateListener = null;
+  const START_TIMEOUT_MS = 8000;
 
   function emit(reason = "updated") {
     if (typeof stateListener === "function") {
@@ -22,71 +27,138 @@ window.ENC = window.ENC || {};
     }
   }
 
-  function effectiveVolume(track, multiplier = 1) {
-    return Math.min(
-      1,
-      Math.max(0, Number(track?.volume || 0) * Number(soundscape.masterVolume || 0) * multiplier),
-    );
+  function clamp(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(1, Math.max(0, number)) : 0;
   }
 
-  function createPlayer(key, track, targetVolume) {
-    if (!track?.asset) return null;
+  // Fade track gain independently of master volume. Every frame uses the
+  // current master, including outgoing tracks and one-shot event sounds.
+  function applyVolume(entry) {
+    entry.audio.volume = clamp(entry.gain * soundscape.masterVolume);
+  }
+
+  function cancelFade(entry) {
+    entry.fadeToken += 1;
+    if (entry.frame != null) cancelAnimationFrame(entry.frame);
+    entry.frame = null;
+    if (entry.fadeTimer != null) clearTimeout(entry.fadeTimer);
+    entry.fadeTimer = null;
+  }
+
+  function silence(audio) {
+    audio.volume = 0;
+    audio.pause();
+    audio.currentTime = 0;
+  }
+
+  function finishTrack(entry) {
+    cancelFade(entry);
+    entry.disposed = true;
+    entry.cancelStart?.();
+    if (active.get(entry.key) === entry) active.delete(entry.key);
+    retiring.delete(entry);
+    silence(entry.audio);
+  }
+
+  function fadeGain(entry, target, durationMs, onDone = null) {
+    cancelFade(entry);
+    const token = entry.fadeToken;
+    const duration = Math.max(0, Number(durationMs || 0));
+    const start = performance.now();
+    const from = entry.gain;
+    const to = clamp(target);
+    if (!duration) {
+      entry.gain = to;
+      applyVolume(entry);
+      onDone?.();
+      return;
+    }
+    const complete = () => {
+      if (entry.disposed || entry.fadeToken !== token) return;
+      cancelFade(entry);
+      entry.gain = to;
+      applyVolume(entry);
+      onDone?.();
+    };
+    const tick = (now) => {
+      if (entry.disposed || entry.fadeToken !== token) return;
+      const ratio = clamp((now - start) / duration);
+      entry.gain = from + (to - from) * ratio;
+      applyVolume(entry);
+      if (ratio < 1) entry.frame = requestAnimationFrame(tick);
+      else complete();
+    };
+    entry.frame = requestAnimationFrame(tick);
+    // Animation frames can stop when the DM tab is in the background.
+    entry.fadeTimer = setTimeout(complete, duration);
+  }
+
+  function startTrack(key, track, fadeMs = null) {
+    if (!track?.asset) return Promise.resolve(null);
+    stopTrack(key, 0);
+    // Rapid toggles must not accumulate outgoing copies of one track slot.
+    for (const entry of [...retiring]) {
+      if (entry.key === key) finishTrack(entry);
+    }
     const audio = new Audio(track.asset);
     audio.preload = "auto";
     audio.loop = track.loop !== false;
     audio.volume = 0;
-    active.set(key, { audio, track: ENC.deepClone(track), targetVolume });
-    return audio;
-  }
-
-  function fadeAudio(audio, from, to, durationMs, onDone = null) {
-    const duration = Math.max(0, Number(durationMs || 0));
-    const start = performance.now();
-    audio.volume = Math.min(1, Math.max(0, from));
-
-    if (!duration) {
-      audio.volume = Math.min(1, Math.max(0, to));
-      onDone?.();
-      return;
-    }
-
-    const tick = (now) => {
-      const ratio = Math.min(1, (now - start) / duration);
-      audio.volume = Math.min(1, Math.max(0, from + (to - from) * ratio));
-      if (ratio < 1) requestAnimationFrame(tick);
-      else onDone?.();
+    const entry = {
+      key, audio, track: ENC.deepClone(track), gain: 0,
+      targetGain: clamp(track.volume), fadeToken: 0, frame: null,
+      started: false, disposed: false, fadeTimer: null,
     };
-    requestAnimationFrame(tick);
-  }
-
-  async function startTrack(key, track, volumeMultiplier = 1, fadeMs = null) {
-    if (!track?.asset) return null;
-    stopTrack(key, 0);
-    const targetVolume = effectiveVolume(track, volumeMultiplier);
-    const audio = createPlayer(key, track, targetVolume);
-    if (!audio) return null;
-
-    try {
-      await audio.play();
-      fadeAudio(audio, 0, targetVolume, fadeMs ?? soundscape.fadeMs);
-      return audio;
-    } catch (error) {
-      active.delete(key);
-      console.warn("Audio playback could not start:", track.asset, error);
-      throw new Error("Audio could not start. Click the audio control again and check the selected output device.");
-    }
+    active.set(key, entry);
+    entry.ready = (async () => {
+      let timeout;
+      try {
+        const cancelled = new Promise(resolve => { entry.cancelStart = () => resolve(false); });
+        const deadline = new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("Audio startup timed out")), START_TIMEOUT_MS);
+        });
+        // Call play synchronously in the user gesture, then guard a late
+        // resolution even if cancellation or timeout already settled the race.
+        const playback = Promise.resolve(audio.play()).then(() => {
+          if (entry.disposed || active.get(key) !== entry) {
+            silence(audio);
+            return false;
+          }
+          return true;
+        });
+        const played = await Promise.race([playback, cancelled, deadline]);
+        if (!played || entry.disposed || active.get(key) !== entry) {
+          silence(audio);
+          return null;
+        }
+        entry.started = true;
+        fadeGain(entry, entry.targetGain, fadeMs ?? soundscape.fadeMs);
+        return audio;
+      } catch (error) {
+        const cancelled = entry.disposed || active.get(key) !== entry;
+        finishTrack(entry);
+        if (cancelled) return null;
+        console.warn("Audio playback could not start:", track.asset, error);
+        throw new Error(`Audio could not start (${track.name || track.asset}). Check the audio file and retry.`, { cause: error });
+      } finally {
+        clearTimeout(timeout);
+        entry.cancelStart = null;
+      }
+    })();
+    return entry.ready;
   }
 
   function stopTrack(key, fadeMs = null) {
     const entry = active.get(key);
     if (!entry) return;
     active.delete(key);
-    const { audio } = entry;
-    const finish = () => {
-      audio.pause();
-      audio.currentTime = 0;
-    };
-    fadeAudio(audio, audio.volume, 0, fadeMs ?? soundscape.fadeMs, finish);
+    if (!entry.started) {
+      finishTrack(entry);
+      return;
+    }
+    retiring.add(entry);
+    fadeGain(entry, 0, fadeMs ?? soundscape.fadeMs, () => finishTrack(entry));
   }
 
   function stopGroup(prefix, fadeMs = null) {
@@ -95,14 +167,23 @@ window.ENC = window.ENC || {};
     }
   }
 
-  function setTrackVolume(key, volume, fadeMs = null) {
+  function setTrackGain(key, gain, fadeMs = null) {
     const entry = active.get(key);
     if (!entry) return;
-    entry.targetVolume = Math.min(1, Math.max(0, volume));
-    fadeAudio(entry.audio, entry.audio.volume, entry.targetVolume, fadeMs ?? soundscape.fadeMs);
+    entry.targetGain = clamp(gain);
+    if (entry.started) fadeGain(entry, entry.targetGain, fadeMs ?? soundscape.fadeMs);
+  }
+
+  function superseded() {
+    return { started: 0, failed: 0, cancelled: true };
   }
 
   async function playScene() {
+    const request = ++operation;
+    intent = "scene";
+    starting = true;
+    emit("scene-starting");
+    resumeSceneAfterCombat = false;
     stopGroup("combat:");
     stopGroup("scene:");
 
@@ -114,19 +195,22 @@ window.ENC = window.ENC || {};
       if (track.asset) tasks.push(startTrack(`scene:amb:${index}`, track));
     });
     if (!tasks.length) {
-      mode = "stopped";
+      mode = intent = "stopped";
+      starting = false;
       emit("scene-no-audio");
       throw new Error("No Scene audio is configured for this encounter.");
     }
 
     const results = await Promise.allSettled(tasks);
+    if (request !== operation) return superseded();
+    starting = false;
     const started = results.filter(
       (result) => result.status === "fulfilled" && result.value,
     ).length;
     const failed = results.length - started;
 
     if (!started) {
-      mode = "stopped";
+      mode = intent = "stopped";
       emit("scene-failed");
       const firstFailure = results.find((result) => result.status === "rejected");
       throw new Error(
@@ -140,21 +224,29 @@ window.ENC = window.ENC || {};
   }
 
   async function playCombat() {
-    resumeSceneAfterCombat = mode === "scene";
+    const request = ++operation;
+    if (intent !== "combat") resumeSceneAfterCombat = intent === "scene";
+    intent = "combat";
+    starting = true;
+    emit("combat-starting");
     // Scene music always yields to combat music.
     stopTrack("scene:music");
 
-    soundscape.scene.ambience.forEach((track, index) => {
-      const key = `scene:amb:${index}`;
-      if (!active.has(key)) return;
+    for (const [key, entry] of [...active]) {
+      if (!key.startsWith("scene:amb:")) continue;
+      const track = soundscape.scene.ambience[Number(key.split(":").pop())];
+      if (!track || track.asset !== entry.track.asset) {
+        stopTrack(key);
+        continue;
+      }
       if (track.combatBehavior === "continue") {
-        setTrackVolume(key, effectiveVolume(track));
+        setTrackGain(key, track.volume);
       } else if (track.combatBehavior === "duck") {
-        setTrackVolume(key, Math.min(1, Math.max(0, Number(track.combatVolume ?? 0.15) * soundscape.masterVolume)));
+        setTrackGain(key, track.combatVolume ?? 0.15);
       } else {
         stopTrack(key);
       }
-    });
+    }
 
     stopGroup("combat:");
     const tasks = [];
@@ -164,7 +256,15 @@ window.ENC = window.ENC || {};
     soundscape.combat.ambience.forEach((track, index) => {
       if (track.asset) tasks.push(startTrack(`combat:amb:${index}`, track));
     });
-    const results = await Promise.allSettled(tasks);
+    // Continuing ambience may still be starting during a rapid Scene -> Combat.
+    const continuing = [...active.values()].filter((entry) =>
+      entry.key.startsWith("scene:amb:") && !entry.started);
+    const [results] = await Promise.all([
+      Promise.allSettled(tasks),
+      Promise.allSettled(continuing.map((entry) => entry.ready)),
+    ]);
+    if (request !== operation) return superseded();
+    starting = false;
     const started = results.filter(
       (result) => result.status === "fulfilled" && result.value,
     ).length;
@@ -174,7 +274,7 @@ window.ENC = window.ENC || {};
     );
 
     if (tasks.length && !started && !hasContinuingAudio) {
-      mode = "stopped";
+      mode = intent = "stopped";
       emit("combat-failed");
       const firstFailure = results.find((result) => result.status === "rejected");
       throw new Error(
@@ -183,7 +283,7 @@ window.ENC = window.ENC || {};
     }
 
     if (!hasContinuingAudio) {
-      mode = "stopped";
+      mode = intent = "stopped";
       emit("combat-no-audio");
       return { started: 0, failed };
     }
@@ -194,23 +294,25 @@ window.ENC = window.ENC || {};
   }
 
   async function returnToScene() {
-    stopGroup("combat:");
     if (resumeSceneAfterCombat) {
       await playScene();
     } else {
       stopAll();
     }
-    resumeSceneAfterCombat = false;
   }
 
   function stopAll(fadeMs = null) {
+    operation += 1;
+    // Previously outgoing tracks also belong to this stop request.
+    for (const entry of [...retiring]) finishTrack(entry);
     for (const key of [...active.keys()]) stopTrack(key, fadeMs);
-    for (const audio of cuePlayers) {
-      audio.pause();
-      audio.currentTime = 0;
+    for (const [audio, entry] of cuePlayers) {
+      entry.cancelled = true;
+      cuePlayers.delete(audio);
+      silence(audio);
     }
-    cuePlayers.clear();
-    mode = "stopped";
+    mode = intent = "stopped";
+    starting = false;
     resumeSceneAfterCombat = false;
     emit("stopped");
   }
@@ -221,49 +323,52 @@ window.ENC = window.ENC || {};
     const audio = new Audio(normalized.asset);
     audio.preload = "auto";
     audio.loop = false;
-    audio.volume = effectiveVolume(normalized);
-    cuePlayers.add(audio);
+    const entry = { audio, gain: normalized.volume };
+    applyVolume(entry);
+    cuePlayers.set(audio, entry);
     const cleanup = () => cuePlayers.delete(audio);
     audio.addEventListener("ended", cleanup, { once: true });
+    audio.addEventListener("error", cleanup, { once: true });
     try {
       await audio.play();
+      if (!cuePlayers.has(audio)) silence(audio);
     } catch (error) {
+      const cancelled = entry.cancelled;
       cleanup();
-      throw new Error("Sound cue could not start.");
+      silence(audio);
+      if (!cancelled) throw new Error("Sound cue could not start.");
     }
   }
 
+  function refreshMasterVolume() {
+    for (const entry of active.values()) applyVolume(entry);
+    for (const entry of retiring) applyVolume(entry);
+    for (const entry of cuePlayers.values()) applyVolume(entry);
+  }
+
   function setSoundscape(next) {
-    const wasPlaying = mode;
     soundscape = ENC.normalizeSoundscape(next);
-    if (wasPlaying !== "stopped") {
-      // Keep current audio stable until DM explicitly restarts/changes mode.
-      for (const entry of active.values()) {
-        entry.audio.volume = Math.min(1, entry.audio.volume);
-      }
-    }
+    // Keep current track mix until explicitly restarted, but immediately
+    // respect the new master volume for every live player.
+    refreshMasterVolume();
     emit("configuration-updated");
   }
 
   function setMasterVolume(value) {
-    soundscape.masterVolume = Math.min(1, Math.max(0, Number(value || 0)));
-    for (const [key, entry] of active.entries()) {
-      let multiplier = 1;
-      if (mode === "combat" && key.startsWith("scene:amb:") && entry.track.combatBehavior === "duck") {
-        const index = Number(key.split(":").pop());
-        const configured = soundscape.scene.ambience[index];
-        const volume = Number(configured?.combatVolume ?? 0.15) * soundscape.masterVolume;
-        setTrackVolume(key, volume, 150);
-        continue;
-      }
-      setTrackVolume(key, effectiveVolume(entry.track, multiplier), 150);
-    }
+    soundscape.masterVolume = clamp(value);
+    refreshMasterVolume();
     emit("master-volume");
   }
 
   ENC.audio = {
     get mode() {
       return mode;
+    },
+    get starting() {
+      return starting;
+    },
+    get intent() {
+      return intent;
     },
     get soundscape() {
       return ENC.deepClone(soundscape);

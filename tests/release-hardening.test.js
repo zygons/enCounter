@@ -20,7 +20,7 @@ test("browser pages use a CSP-compatible external theme bootstrap", () => {
   for (const relative of ["programs/app/index.html", "programs/app/display.html"]) {
     const html = read(relative);
     assert.equal(inlineScripts(html).length, 0, `${relative} contains an inline script`);
-    assert.match(html, /js\/theme-bootstrap\.js\?v=alpha3-hardening-1/);
+    assert.match(html, /js\/theme-bootstrap\.js\?v=/);
   }
 
   const bootstrap = read("programs/app/js/theme-bootstrap.js");

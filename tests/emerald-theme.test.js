@@ -71,7 +71,7 @@ test("Emerald Grove mockup polish keeps tactical surfaces dark with gold frames 
 
 test("Player Display loads the Emerald Grove layer before runtime theme changes", () => {
   const html = read("programs/app/display.html");
-  assert.match(html, /css\/theme-emerald\.css\?v=alpha3-3-3-emerald3/);
+  assert.match(html, /css\/theme-emerald\.css\?v=/);
 });
 
 

@@ -152,7 +152,10 @@ ENC.encounterSetupUI = {
     const behavior = this.el(`${prefix}Behavior`);
     const combatVolume = this.el(`${prefix}CombatVolume`);
 
-    if (asset) asset.value = track.asset || "";
+    if (asset) {
+      if (ENC.soundscapeUI?.populateAudioSelect) ENC.soundscapeUI.populateAudioSelect(asset, track.asset || "");
+      else asset.value = track.asset || "";
+    }
     if (volume) {
       volume.value = Math.round(
         Number(track.volume ?? defaults.volume ?? 0.4) * 100,

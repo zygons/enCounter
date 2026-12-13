@@ -2,7 +2,10 @@
 
 **enCounter** is a free, open-source, local-first TTRPG encounter, initiative, scene-presentation, timer, and soundscape manager with separate DM and Player Displays, a reusable Character Library, Encounter Templates, Saved Encounter States, local media assets, and backup/export features.
 
-**Current release:** `0.3.0-alpha.1`
+**Current development version:** `0.4.0-alpha.1` (Alpha 4, not yet published)
+
+**Latest published release:** `0.3.0-alpha.1`
+
 **Status:** Alpha / pre-release  
 **License:** MIT  
 **Platforms:** Windows and Linux
@@ -42,6 +45,10 @@
 - Separate Scene and Combat backgrounds and presentation controls
 - Visual countdown timers for Scene and Combat, including prepared Timer configuration
 - Encounter Soundscapes with Scene/Combat music, layered ambience, master volume, fade transitions, and automatic Scene-to-Combat switching
+- Automatic **Combat Event Sounds** with configurable event mappings and individual volumes
+- Four visual themes: Original, Sci-Fi, Fantasy, and Emerald Grove
+- Exclusive DM Console ownership within the same browser profile and origin
+- External backup health, last successful backup time, and Back Up Now control
 - Up to three prepared one-shot **Sound Cues** available from the live Run workspace
 - Local audio import support for MP3, OGG, WAV, and FLAC
 - Portrait, token/icon, and encounter-background asset support
@@ -50,6 +57,16 @@
 - Backup, export, import, and persistent-browser-storage tools
 - Hardened localhost-only launcher and audited Windows/Linux portable builds
 - Runs locally without requiring a cloud account
+
+## What's new in 0.4.0-alpha.1 (in development)
+
+- Automatic Combat Event Sounds, improved audio fade and startup reliability, and preserved encounter sound assignments.
+- Emerald Grove and graphical theme artwork, improved combatant visibility and encounter name controls, and Player Display privacy refinements.
+- Accurate database save status, consistent backup exports, validated imports and transaction rollback protection.
+- External backup health and ordering, safer atomic disk writes, and asset/Compendium concurrency protection.
+- Exclusive DM Console control within the same browser profile and origin, hardened local server requests and version-aware launcher startup.
+
+The database and backup schema remain version 3. See the [Alpha 4 release notes (draft)](docs/RELEASE_NOTES_0.4.0-alpha.1.md) for details. Final release verification and publication are still pending.
 
 ## What's new in 0.3.0-alpha.1
 
@@ -103,9 +120,9 @@ Highlights include:
 
 ## Screenshots
 
-Current Alpha 3 screenshots and complete workflows are included in the **enCounter User Guide** under `docs/enCounter User Guide.pdf`.
+The Alpha 4 **enCounter User Guide** is available at [`docs/enCounter User Guide.pdf`](docs/enCounter%20User%20Guide.pdf). It includes updated workflow illustrations; some figures are demonstration captures or labeled older references.
 
-The `docs/images/` folder may also contain screenshots retained from earlier Alpha documentation and should not be treated as the authoritative Alpha 3 interface reference.
+The `docs/images/` folder may also contain screenshots retained from earlier Alpha documentation and should not be treated as the authoritative Alpha 4 interface reference.
 
 ## Alpha notice
 
@@ -160,7 +177,7 @@ chmod +x enCounter
 
 ## Browser compatibility
 
-enCounter is a local browser application served by its bundled localhost server. For the best Alpha experience, use a current desktop release of **Google Chrome, Microsoft Edge, or Mozilla Firefox**. Keep the DM Console and Player Display in the **same browser profile** so IndexedDB and the local synchronization channel are shared.
+enCounter is a local browser application served by its bundled localhost server. For the best Alpha experience, use a current desktop release of **Google Chrome, Microsoft Edge, or Mozilla Firefox**. The DM Console requires the Web Locks API, which is available in current supported desktop browsers on the normal localhost address. Keep the DM Console and Player Display in the **same browser profile and origin** (the same scheme, hostname and port) so IndexedDB and the local synchronization channel are shared.
 
 Private/incognito windows use separate or temporary browser storage in many browsers. Do not rely on a private/incognito session for persistent Library, encounter, or settings data. Browser storage can also be cleared by browser privacy controls, so use enCounter's export/backup features for data that matters.
 
@@ -207,7 +224,7 @@ The repository also includes `.github/workflows/build-portable.yml`. After the r
 
 Use **one DM Console tab/window at a time** for an encounter. Open the Player Display from the DM Console using the same browser profile.
 
-The Alpha 3 Run workspace provides separate **Display Controls**:
+The Run workspace provides separate **Display Controls**:
 
 | Control | Meaning |
 | --- | --- |
@@ -224,7 +241,7 @@ While players are on Standby, the DM can privately change initiative, add/remove
 
 ### Hidden combatants
 
-When a combatant is marked **Hide from Players**, it remains visible in the DM Console but is omitted from the Player Display, including initiative and current/next-turn presentation. Use **Reveal to Players** to restore it.
+When a combatant is marked **Hide from Players**, it remains visible in the DM Console but is omitted from the Player Display, including initiative and current/next-turn presentation. Use **Reveal to Players** to restore it. Where offered, select **Hide combatant when adding** to introduce a combatant privately. Use **Show encounter name to players** to control whether the encounter title is visible.
 
 ### Initiative tracking
 
@@ -234,27 +251,30 @@ The DM Console and Player Display use the same active-turn state. The Player Dis
 
 The Player Display includes a **DM Sync** connection indicator. DM Console and Player Display windows must use the same browser profile. A different browser, different browser profile, or private/incognito session does not share the same local synchronization/storage context.
 
-Opening multiple DM Console windows against the same browser database is not supported in the current Alpha and may result in last-write-wins overwrites.
+Alpha 4 allows only one active DM Console per browser profile and origin. A second console displays a control warning. To transfer control, click **Request control when available**, let saves finish in the original tab, then close that tab (not **Exit enCounter**, which stops the server). The waiting console loads fresh data when it acquires control. Player Displays can remain open. This protection does not coordinate different browser profiles or localhost origins.
 
-## Automated core tests
+## Automated regression tests
 
-The repository includes dependency-free Node tests for normalization, initiative sorting, asset sanitization, Player Display visibility, and turn-transition behavior. Node.js is only needed to run these development tests; packaged enCounter users do not need Node.js.
+The repository includes dependency-free Node.js tests for application behavior and Python unittest tests for the local server, security, backups, assets, Compendium caching and launcher compatibility. These development runtimes are not needed by packaged enCounter users.
 
 Run them from the repository root with:
 
 ```bash
 node --test tests/*.test.js
+python -m unittest discover -s tests -p "test_*.py" -v
 ```
+
+On Windows, the symbolic-link test may skip when the required privilege is unavailable. The separate browser checks in `tests/check_*_browser.py` use temporary databases and must be run interactively; verify the displayed pass counts and cleanup message. See [CONTRIBUTING.md](CONTRIBUTING.md) for verification guidance.
 
 ## Data and privacy
 
 - Browser application data is stored locally in IndexedDB using `enCounterAlphaDB`.
-- Optional disk backups are stored under `data/backups/`.
+- Optional disk backups are stored under `data/backups/`. Use **Prepare → Data & Tools** to view backup health and the last successful disk backup, or select **Back Up Now**. Browser saves and external disk backups are separate.
 - Exports/imports and user-supplied assets remain local unless the user moves or shares them.
 - The current Alpha binds its local web server to `127.0.0.1` and does not intentionally send encounter or Library data to an enCounter-operated cloud service.
 - The local server exposes only the application files, public notices, and supported asset files needed by enCounter; runtime `data/` files and source/build files are not served through the browser.
 - Imported audio files remain local under the enCounter `assets/sounds/` folders.
-- Soundscape configuration stores references to those local audio assets; audio files are not embedded directly into JSON encounter backups or exports.
+- Soundscape configuration stores references to those local audio assets; image and audio files are not embedded directly into JSON encounter backups or exports. Keep a separate copy of your custom media folders.
 
 See [`PRIVACY.md`](PRIVACY.md).
 

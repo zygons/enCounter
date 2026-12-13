@@ -1465,10 +1465,18 @@ ENC.combat = {
 
     const stats = document.createElement("div");
     stats.className = "combatant-detail-summary";
-    stats.innerHTML = `<span>System</span><strong>${ENC.getSystemLabel(
+    // Custom system labels and stats are user-entered or imported text.
+    // Never interpret them as HTML.
+    const systemCaption = document.createElement("span");
+    systemCaption.textContent = "System";
+    const systemName = document.createElement("strong");
+    systemName.textContent = ENC.getSystemLabel(
       combatant.systemId,
       combatant.customProfile,
-    )}</strong><small>${this.statSummary(combatant) || "No system stats"}</small>`;
+    );
+    const statText = document.createElement("small");
+    statText.textContent = this.statSummary(combatant) || "No system stats";
+    stats.append(systemCaption, systemName, statText);
     editGrid.appendChild(stats);
     detail.appendChild(editGrid);
 
@@ -2188,7 +2196,10 @@ ENC.combat = {
       monster: "monster or enemy",
     };
     const pickerLabel = pickerLabels[this.libraryPickerType] || "combatant";
-    select.innerHTML = `<option value="">Choose saved ${pickerLabel}…</option>`;
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = `Choose saved ${pickerLabel}…`;
+    select.replaceChildren(placeholder);
 
     const entries = [...(ENC.libraryUI?.entries || [])]
       .filter((entry) => this.libraryEntryMatchesPicker(entry))

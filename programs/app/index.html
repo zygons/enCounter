@@ -14,28 +14,28 @@
 
     <link rel="icon" type="image/png" href="/assets/branding/favicon.png" />
 
-    <link rel="stylesheet" href="css/base.css?v=alpha3-3-3-4-event-layout" />
-    <link rel="stylesheet" href="css/timer.css" />
+    <link rel="stylesheet" href="css/base.css?v=0.4.0-alpha.1" />
+    <link rel="stylesheet" href="css/timer.css?v=0.4.0-alpha.1" />
     <link
       rel="stylesheet"
-      href="css/theme-system.css?v=alpha3-3-3-emerald2"
+      href="css/theme-system.css?v=0.4.0-alpha.1"
     />
-    <link rel="stylesheet" href="css/theme-scifi.css?v=alpha3-graphical-1" />
+    <link rel="stylesheet" href="css/theme-scifi.css?v=0.4.0-alpha.1" />
     <link
       rel="stylesheet"
-      href="css/theme-fantasy.css?v=alpha3-phase3-1-14-4a"
+      href="css/theme-fantasy.css?v=0.4.0-alpha.1"
     />
-    <link rel="stylesheet" href="css/theme-emerald.css?v=alpha3-3-3-emerald2" />
+    <link rel="stylesheet" href="css/theme-emerald.css?v=0.4.0-alpha.1" />
 
     <link
       rel="stylesheet"
-      href="css/workspace-layout.css?v=alpha3-phase3-1-13-4a"
+      href="css/workspace-layout.css?v=0.4.0-alpha.1"
     />
-    <link rel="stylesheet" href="css/theme-artwork.css?v=alpha3-graphical-2" />
+    <link rel="stylesheet" href="css/theme-artwork.css?v=0.4.0-alpha.1" />
   </head>
 
   <body class="dm-body dm-controller-blocked">
-    <script src="js/theme-bootstrap.js?v=alpha3-hardening-1"></script>
+    <script src="js/theme-bootstrap.js?v=0.4.0-alpha.1"></script>
     <section id="dmControllerGate" class="dm-controller-gate" aria-labelledby="dmControllerTitle">
       <h1 id="dmControllerTitle">enCounter — DM Console control</h1>
       <p id="dmControllerStatus" role="status" aria-live="polite">Checking for another active DM Console…</p>
@@ -56,7 +56,7 @@
         <div class="brand-meta">
           <div class="eyebrow">TTRPG ENCOUNTER CONSOLE</div>
 
-          <span id="appVersion" class="version"> ALPHA · v0.3.0-alpha.1 </span>
+          <span id="appVersion" class="version"> ALPHA · v0.4.0-alpha.1 </span>
 
           <a
             class="legal-link"
@@ -2347,6 +2347,11 @@
                       <span>Enabled</span>
                     </label>
                   </div>
+                  <div class="external-backup-health">
+                    <p><strong>Disk backup status:</strong> <span id="externalBackupStatus" role="status" aria-live="polite">Not checked yet</span></p>
+                    <p class="hint">Last successful disk backup: <span id="externalBackupLastSuccess">Not available</span></p>
+                    <button id="writeExternalBackupBtn" type="button">Back Up Now</button>
+                  </div>
                 </div>
 
                 <!-- Import -->
@@ -3267,33 +3272,33 @@
 
     <!-- Core -->
 
-    <script src="js/core/config.js?v=alpha3-3-3-5-1"></script>
-    <script src="js/core/db.js?v=alpha3-phase3-compendium1"></script>
-    <script src="js/core/sync.js?v=alpha3-phase3-compendium1"></script>
+    <script src="js/core/config.js?v=0.4.0-alpha.1"></script>
+    <script src="js/core/db.js?v=0.4.0-alpha.1"></script>
+    <script src="js/core/sync.js?v=0.4.0-alpha.1"></script>
 
     <!-- Existing Modules -->
 
-    <script src="js/modules/backup.js?v=alpha3-phase3-compendium1"></script>
-    <script src="js/modules/migration.js?v=alpha3-phase3-compendium1"></script>
-    <script src="js/modules/dm-workspace.js?v=alpha3-phase3-compendium1"></script>
-    <script src="js/modules/assets.js?v=alpha3-phase3-1-13-6k"></script>
-    <script src="js/modules/settings.js?v=alpha3-graphical-1"></script>
-    <script src="js/modules/library.js?v=alpha3-phase3-1-14-3"></script>
-    <script src="js/modules/combat.js?v=alpha3-3-3-5-1"></script>
-    <script src="js/modules/compendium.js?v=alpha3-phase3-1-14-3"></script>
-    <script src="js/modules/audio.js?v=alpha3-phase3-compendium1"></script>
-    <script src="js/modules/encounters.js?v=alpha3-graphical-1"></script>
-    <script src="js/modules/encounter-setup.js?v=alpha3-3-3-5-1"></script>
-    <script src="js/modules/soundscape.js?v=alpha3-phase3-compendium1"></script>
+    <script src="js/modules/backup.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/migration.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/dm-workspace.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/assets.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/settings.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/library.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/combat.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/compendium.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/audio.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/encounters.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/encounter-setup.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/soundscape.js?v=0.4.0-alpha.1"></script>
 
     <!-- Visual Timer Modules -->
 
-    <script src="js/modules/timer-renderer.js?v=alpha3-phase3-compendium1"></script>
-    <script src="js/modules/timer.js?v=alpha3-phase3-compendium1"></script>
+    <script src="js/modules/timer-renderer.js?v=0.4.0-alpha.1"></script>
+    <script src="js/modules/timer.js?v=0.4.0-alpha.1"></script>
 
     <!-- DM Console Controller -->
 
-    <script src="js/core/dm-controller.js?v=alpha3-3-3-3d"></script>
-    <script src="js/main.js?v=alpha3-phase3-1-14-2"></script>
+    <script src="js/core/dm-controller.js?v=0.4.0-alpha.1"></script>
+    <script src="js/main.js?v=0.4.0-alpha.1"></script>
   </body>
 </html>

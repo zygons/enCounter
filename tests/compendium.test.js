@@ -61,7 +61,7 @@ test("Compendium can save a local Library copy or add an encounter-only creature
 test("Compendium is initialized with the DM Console", () => {
   const html = read("programs/app/index.html");
   const main = read("programs/app/js/main.js");
-  assert.match(html, /js\/modules\/compendium\.js\?v=alpha3-phase3-1-14-3/);
+  assert.match(html, /js\/modules\/compendium\.js\?v=/);
   assert.match(main, /ENC\.compendiumUI\?\.initialize\?\.\(\)/);
 });
 

@@ -4,8 +4,11 @@ from __future__ import annotations
 # SPDX-License-Identifier: MIT
 # This file is part of enCounter. See LICENSE for the full license terms.
 
+import hashlib
+import http.client
 import http.server
 import json
+import math
 import os
 import posixpath
 import re
@@ -24,9 +27,13 @@ from pathlib import Path
 
 PORT = int(os.environ.get("ENCOUNTER_PORT", "5500"))
 APP_NAME = "enCounter"
-APP_VERSION = "0.3.0-alpha.1"
+APP_VERSION = "0.4.0-alpha.1"
 APP_STAGE = "Alpha"
 COMPENDIUM_PROXY_VERSION = "3.1.12.4"
+# Bump when a launcher/API change is incompatible with a running server,
+# even if the release version has not changed yet.
+SERVER_PROTOCOL_VERSION = 1
+SERVER_STATUS_PATH = "/api/server/status"
 
 if getattr(sys, "frozen", False):
     # Running as a PyInstaller executable.
@@ -85,6 +92,10 @@ MAX_BACKUP_BYTES = 50 * 1024 * 1024
 # Keep in sync with ENC.DB_VERSION and browser backup validation in core/db.js.
 BACKUP_SCHEMA_VERSION = 3
 BACKUP_WRITE_LOCK = threading.Lock()
+# Only protect local disk operations; HTTP body reads and SRD network requests
+# must not hold these locks.
+ASSET_WRITE_LOCK = threading.Lock()
+COMPENDIUM_CACHE_IO_LOCK = threading.Lock()
 
 
 def validate_external_backup(raw: bytes) -> dict:
@@ -134,19 +145,77 @@ def validate_external_backup(raw: bytes) -> dict:
             if validator:
                 validator(record, location)
 
+    def numbers(record, fields, location):
+        for field in fields:
+            value = record.get(field)
+            if value is None or value == "":
+                continue
+            valid = (type(value) in (int, float) or
+                     isinstance(value, str) and re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value.strip()))
+            if not valid or not math.isfinite(float(value)):
+                raise ValueError(f"Invalid numeric field: {location}.{field}.")
+
+    def optional_object(record, field, location, validator=None):
+        if field not in record:
+            return
+        value = record[field]
+        if not isinstance(value, dict):
+            raise ValueError(f"Invalid object: {location}.{field}.")
+        if validator:
+            validator(value, f"{location}.{field}")
+
     def library_record(record, location):
         if not nonempty(record.get("name")):
             raise ValueError(f"Invalid name: {location}.")
         if "type" in record and record["type"] not in ("player", "npc", "enemy", "creature"):
             raise ValueError(f"Invalid character type: {location}.")
-        for field in ("abilities", "resources"):
-            if field in record and (not isinstance(record[field], list) or
-                                    not all(isinstance(item, dict) for item in record[field])):
+        for field, fields in (("abilities", ("usesMax", "usesRemaining")), ("resources", ("current", "max"))):
+            if field not in record:
+                continue
+            seen = set()
+            def nested(item, where):
+                if "id" in item:
+                    if not nonempty(item["id"]) or item["id"] in seen:
+                        raise ValueError(f"Invalid or duplicate id: {where}.")
+                    seen.add(item["id"])
+                if "name" in item and not nonempty(item["name"]):
+                    raise ValueError(f"Invalid name: {where}.")
+                if "description" in item and not isinstance(item["description"], str):
+                    raise ValueError(f"Invalid description: {where}.")
+                numbers(item, fields, where)
+            records(record[field], f"{location}.{field}", validator=nested)
+        for field in ("tags", "dnd5eConditions"):
+            if field in record and (not isinstance(record[field], list) or not all(isinstance(item, str) for item in record[field])):
                 raise ValueError(f"Invalid {field}: {location}.")
-        if "tags" in record and not isinstance(record["tags"], list):
-            raise ValueError(f"Invalid tags: {location}.")
-        if "stats" in record and not isinstance(record["stats"], dict):
-            raise ValueError(f"Invalid stats: {location}.")
+        def stats(value, where):
+            for item in value.values():
+                if item is not None and not isinstance(item, str) and not (type(item) in (int, float) and math.isfinite(item)):
+                    raise ValueError(f"Invalid statistic: {where}.")
+        optional_object(record, "stats", location, stats)
+        numbers(record, ("maxHp", "hp", "initiative", "createdOrder", "dnd5eExhaustion"), location)
+        optional_object(record, "dnd5eDeathSaves", location, lambda value, where: numbers(value, ("successes", "failures"), where))
+
+    def soundscape(record, location):
+        numbers(record, ("masterVolume", "fadeMs"), location)
+        def track(value, where):
+            numbers(value, ("volume", "combatVolume"), where)
+            for field in ("asset", "name"):
+                if value.get(field) is not None and not isinstance(value[field], str):
+                    raise ValueError(f"Invalid audio {field}: {where}.")
+        def phase(value, where):
+            optional_object(value, "music", where, track)
+            if "ambience" in value:
+                records(value["ambience"], f"{where}.ambience", validator=track)
+        for field in ("scene", "combat"):
+            optional_object(record, field, location, phase)
+        if "cues" in record:
+            records(record["cues"], f"{location}.cues", validator=track)
+        def events(value, where):
+            for key, item in value.items():
+                if not isinstance(item, dict):
+                    raise ValueError(f"Invalid event sound: {where}.{key}.")
+                track(item, f"{where}.{key}")
+        optional_object(record, "eventTriggers", location, events)
 
     def encounter_record(record, location):
         if (not isinstance(record, dict) or not nonempty(record.get("id")) or
@@ -154,6 +223,13 @@ def validate_external_backup(raw: bytes) -> dict:
             (record["id"] == "active") != (record["kind"] == "active")):
             raise ValueError(f"Invalid encounter identity: {location}.")
         records(record.get("combatants"), f"{location}.combatants", "id", library_record)
+        numbers(record, ("round",), location)
+        optional_object(record, "soundscape", location, soundscape)
+        optional_object(record, "presentation", location, lambda value, where: optional_object(value, "soundscape", where, soundscape))
+        for field in ("timer", "timerConfig", "timerCheckpoint"):
+            if record.get(field) is not None:
+                optional_object(record, field, location, lambda value, where: numbers(value, ("durationMs", "remainingMs", "endAt"), where))
+
 
     def settings_record(record, location):
         if record.get("key") != "app-settings":
@@ -169,11 +245,11 @@ def validate_external_backup(raw: bytes) -> dict:
     return payload
 
 
-def atomic_backup_write(path: Path, raw: bytes) -> None:
-    """Close and flush a unique same-directory file before replacing the target."""
+def atomic_file_write(path: Path, raw: bytes, *, prefix: str) -> None:
+    """Publish a complete file using a unique, hidden same-directory staging file."""
     temp = None
     try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".backup-", suffix=".tmp", delete=False) as handle:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=prefix, suffix=".tmp", delete=False) as handle:
             temp = Path(handle.name)
             handle.write(raw)
             handle.flush()
@@ -184,7 +260,11 @@ def atomic_backup_write(path: Path, raw: bytes) -> None:
             try:
                 temp.unlink(missing_ok=True)
             except OSError as exc:
-                console_print(f"Could not remove temporary backup file: {exc}")
+                console_print(f"Could not remove temporary file: {exc}")
+
+
+def atomic_backup_write(path: Path, raw: bytes) -> None:
+    atomic_file_write(path, raw, prefix=".backup-")
 
 def console_print(*args, **kwargs):
     """Print only when a console is attached; stay silent under pythonw.exe."""
@@ -236,24 +316,114 @@ def show_startup_error(message: str) -> None:
             pass
 
 
-def current_server_is_compatible(timeout: float = 0.8) -> bool:
-    """Return True when this port already hosts the current enCounter server."""
-    status_url = f"http://127.0.0.1:{PORT}/api/compendium/dnd5e/status"
-    request = urllib.request.Request(
-        status_url,
-        headers={"Accept": "application/json"},
-        method="GET",
-    )
+def server_identity(port: int) -> dict:
+    # Do not expose the installation's absolute filesystem path in HTTP.
+    root_key = os.path.normcase(str(ROOT.resolve()))
+    return {
+        "ok": True,
+        "app": APP_NAME,
+        "appVersion": APP_VERSION,
+        "serverProtocol": SERVER_PROTOCOL_VERSION,
+        "proxyVersion": COMPENDIUM_PROXY_VERSION,
+        "installationId": hashlib.sha256(os.fsencode(root_key)).hexdigest(),
+        "port": port,
+    }
+
+
+def loopback_port_is_bindable() -> bool:
+    """Check availability with the real server's bind policy, without listening.
+
+    Windows can time out a loopback connection before reporting refusal.
+    A failed connection is not by itself evidence of an occupied port, nor
+    does a refusal prove that a bound-but-not-listening socket is absent.
+    """
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-        return (
-            isinstance(payload, dict)
-            and payload.get("ok") is True
-            and payload.get("proxyVersion") == COMPENDIUM_PROXY_VERSION
-        )
-    except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError):
+        with ReusableTCPServer(("127.0.0.1", PORT), EnCounterHandler,
+                               bind_and_activate=False) as probe:
+            probe.server_bind()
+            return True
+    except OSError:
         return False
+
+
+def probe_current_server(timeout: float = 0.8) -> str:
+    """Classify the loopback listener without redirects, proxies, or writes."""
+    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=timeout)
+    try:
+        # Separate connect from request: a refusal after connecting is not a
+        # reliable indication that the port is free.
+        try:
+            conn.connect()
+        except OSError:
+            # Only a connection-stage failure may fall back to a bind probe.
+            # Never classify a connected but unrecognized HTTP service as free.
+            return "absent" if loopback_port_is_bindable() else "unrecognized"
+        conn.request("GET", SERVER_STATUS_PATH, headers={"Accept": "application/json"})
+        response = conn.getresponse()
+        if response.status != 200:
+            return "unrecognized"
+        raw = response.read(8193)
+        if len(raw) > 8192:
+            return "unrecognized"
+        payload = json.loads(raw.decode("utf-8"))
+        if not isinstance(payload, dict) or payload.get("app") != APP_NAME:
+            return "unrecognized"
+        expected = server_identity(PORT)
+        if all(type(payload.get(key)) is type(value) and payload[key] == value
+               for key, value in expected.items()):
+            return "compatible"
+        return "incompatible"
+    except (OSError, ValueError, http.client.HTTPException):
+        return "unrecognized"
+    finally:
+        conn.close()
+
+
+def current_server_is_compatible(timeout: float = 0.8) -> bool:
+    return probe_current_server(timeout) == "compatible"
+
+
+def wait_for_current_server(seconds: float = 10.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while True:
+        state = probe_current_server()
+        if state == "compatible":
+            return True
+        if state == "incompatible" or time.monotonic() >= deadline:
+            return False
+        time.sleep(0.15)
+
+
+def server_conflict_message(state: str) -> str:
+    if state == "incompatible":
+        reason = "A different version or installation of enCounter is using this port."
+    else:
+        reason = "An older enCounter server or another service may be using this port."
+    return (
+        f"enCounter could not use port {PORT}. {reason}\n\n"
+        f"Expected enCounter {APP_VERSION}, server protocol {SERVER_PROTOCOL_VERSION}, "
+        "from this installation.\n\n"
+        "Finish any saves and use Exit enCounter in the running console, "
+        "or safely close the application that owns the port, then retry. "
+        "No existing process has been stopped automatically."
+    )
+
+
+def startup_check_cli(mode: str) -> int:
+    """Read-only checks shared by the Windows BAT and portable launcher."""
+    if mode == "--wait-for-server":
+        if wait_for_current_server():
+            return 0
+        console_print("The expected enCounter server did not become ready.")
+        console_print(server_conflict_message(probe_current_server()))
+        return 11
+    state = probe_current_server()
+    if state == "compatible":
+        return 10
+    if state == "absent":
+        return 0
+    console_print(server_conflict_message(state))
+    return 11
 
 
 def safe_name(name: str) -> str:
@@ -264,7 +434,7 @@ def safe_name(name: str) -> str:
 
 def unique_path(folder: Path, name: str) -> Path:
     candidate = folder / name
-    if not candidate.exists():
+    if not os.path.lexists(candidate):
         return candidate
 
     stem = candidate.stem
@@ -272,9 +442,25 @@ def unique_path(folder: Path, name: str) -> Path:
     counter = 2
     while True:
         candidate = folder / f"{stem}-{counter}{suffix}"
-        if not candidate.exists():
+        if not os.path.lexists(candidate):
             return candidate
         counter += 1
+
+
+def publish_asset(category: str, filename: str, data: bytes) -> Path:
+    """Allocate and publish an asset without racing another server upload."""
+    with ASSET_WRITE_LOCK:
+        folder = ROOT / "assets" / category
+        expected = ROOT.resolve() / "assets" / category
+        # Match the static-file policy: do not publish through an aliased folder.
+        if folder.resolve() != expected:
+            raise OSError("The asset folder resolves to an unexpected location.")
+        folder.mkdir(parents=True, exist_ok=True)
+        target = unique_path(folder, filename)
+        # The staging file is neither listed nor served. The final URL becomes
+        # available only after the complete file has been closed and flushed.
+        atomic_file_write(target, data, prefix=".asset-")
+        return target
 
 
 def detect_image_type(data: bytes) -> str | None:
@@ -310,20 +496,23 @@ def compendium_cache_path(name: str) -> Path:
 
 def read_json_cache(path: Path):
     try:
-        if not path.exists():
-            return None
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        # Avoid Windows sharing violations when another request replaces a file
+        # that a reader has open. Never hold this lock during an upstream fetch.
+        with COMPENDIUM_CACHE_IO_LOCK:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        return payload if isinstance(payload, dict) else None
+    except (OSError, ValueError, RecursionError):
         return None
 
 
 def write_json_cache(path: Path, payload) -> None:
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_suffix(path.suffix + ".tmp")
-        temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temp, path)
-    except OSError as exc:
+        raw = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+        with COMPENDIUM_CACHE_IO_LOCK:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_file_write(path, raw, prefix=".compendium-")
+    except (OSError, ValueError, TypeError, RecursionError) as exc:
+        # Cache persistence is best effort: the live API response remains usable.
         console_print(f"Compendium cache write failed: {exc}")
 
 
@@ -532,6 +721,9 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             return
 
+        if path == SERVER_STATUS_PATH:
+            return self.send_json(server_identity(self.server.server_address[1]))
+
         # ============================================================
         # D&D 5E SRD Compendium API — Phase 3.1.12 production proxy
         # ============================================================
@@ -684,6 +876,19 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
 
             return self.send_json({"assets": assets})
 
+        if path == "/api/backup/status":
+            backup_path = BACKUP_DIR / "backup-latest.json"
+            try:
+                with BACKUP_WRITE_LOCK:
+                    with backup_path.open("rb") as handle:
+                        validate_external_backup(handle.read(MAX_BACKUP_BYTES + 1))
+                        written_at = datetime.fromtimestamp(os.fstat(handle.fileno()).st_mtime, timezone.utc).isoformat()
+                return self.send_json({"state": "ready", "lastSuccessfulAt": written_at})
+            except FileNotFoundError:
+                return self.send_json({"state": "missing", "lastSuccessfulAt": None})
+            except (OSError, ValueError, RecursionError, OverflowError):
+                return self.send_json({"state": "invalid", "lastSuccessfulAt": None})
+
         if path == "/api/backup/latest":
             backup_path = BACKUP_DIR / "backup-latest.json"
             if not backup_path.exists():
@@ -775,10 +980,13 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
                 if detected_mime != expected_mime:
                     return self.send_text("The uploaded file is not a valid supported image.", 400)
 
-            folder = ROOT / "assets" / category
-            folder.mkdir(parents=True, exist_ok=True)
-            target = unique_path(folder, filename)
-            target.write_bytes(data)
+            if len(data) != content_length:
+                return self.send_text("The asset upload was incomplete.", 400)
+            try:
+                target = publish_asset(category, filename, data)
+            except (OSError, ValueError, RuntimeError) as exc:
+                console_print(f"Asset upload failed: {exc}")
+                return self.send_text("The asset file could not be saved.", 500)
             relative = target.relative_to(ROOT / "assets").as_posix()
 
             return self.send_json(
@@ -810,6 +1018,7 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
                 try:
                     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
                     atomic_backup_write(latest, raw)
+                    written_at = datetime.fromtimestamp(latest.stat().st_mtime, timezone.utc).isoformat()
                 except OSError as exc:
                     console_print(f"Could not write latest backup: {exc}")
                     return self.send_text("The external backup could not be written.", 500)
@@ -823,6 +1032,7 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
                     except (OSError, ValueError):
                         create_hourly = True
 
+                history_warning = False
                 if create_hourly:
                     try:
                         stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
@@ -837,9 +1047,11 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
                             snapshots.pop(0).unlink(missing_ok=True)
                     except OSError as exc:
                         # Latest already succeeded; history is best effort.
+                        history_warning = True
                         console_print(f"Could not update hourly backup history: {exc}")
 
-            return self.send_json({"ok": True, "path": str(latest.relative_to(ROOT))})
+            return self.send_json({"ok": True, "path": str(latest.relative_to(ROOT)),
+                                   "lastSuccessfulAt": written_at, "historyWarning": history_warning})
 
         return self.send_text("Unknown API endpoint.", 404)
 
@@ -880,14 +1092,14 @@ class EnCounterHandler(http.server.SimpleHTTPRequestHandler):
             return self.send_text("That asset folder is not managed by enCounter.", 403)
         if target.suffix.lower() not in PUBLIC_ASSET_EXTENSIONS or target.suffix.lower() == ".ico":
             return self.send_text("That file type cannot be deleted from the Asset Library.", 400)
-        if not target.exists() or not target.is_file():
-            return self.send_text("The asset file no longer exists.", 404)
-
-        try:
-            target.unlink()
-        except OSError as exc:
-            console_print(f"Asset deletion failed: {exc}")
-            return self.send_text("The asset file could not be deleted.", 500)
+        with ASSET_WRITE_LOCK:
+            if not target.is_file():
+                return self.send_text("The asset file no longer exists.", 404)
+            try:
+                target.unlink()
+            except OSError as exc:
+                console_print(f"Asset deletion failed: {exc}")
+                return self.send_text("The asset file could not be deleted.", 500)
 
         return self.send_json({
             "ok": True,
@@ -930,6 +1142,9 @@ def open_browser():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 2 and sys.argv[1] in {"--check-server", "--wait-for-server"}:
+        raise SystemExit(startup_check_cli(sys.argv[1]))
+
     console_print("\n==========================================")
     console_print(f"        {APP_NAME} {APP_VERSION} ({APP_STAGE})")
     console_print("==========================================")
@@ -941,10 +1156,14 @@ if __name__ == "__main__":
     # A second portable launch should focus/reopen the current app instead of
     # showing a port-collision error. Unknown services on the port are never
     # trusted or terminated.
-    if current_server_is_compatible():
+    state = probe_current_server()
+    if state == "compatible":
         console_print(f"enCounter is already running on port {PORT}; opening the app.")
         open_browser()
         raise SystemExit(0)
+    if state != "absent":
+        show_startup_error(server_conflict_message(state))
+        raise SystemExit(1)
 
     try:
         ensure_runtime_layout()
@@ -966,12 +1185,11 @@ if __name__ == "__main__":
             threading.Thread(target=open_browser, daemon=True).start()
             server.serve_forever()
     except OSError as exc:
-        message = (
-            f"Could not start enCounter on port {PORT}: {exc}\n\n"
-            "Another enCounter, Python server, Live Server, or other program is already "
-            "using this port. Close the older process and start enCounter again.\n\n"
-            "The expected Compendium proxy version is "
-            f"{COMPENDIUM_PROXY_VERSION}."
-        )
-        show_startup_error(message)
+        # Two launchers may both see a free port. Only the winner binds;
+        # the loser may reuse it once its identity endpoint is ready.
+        if wait_for_current_server(seconds=2.0):
+            console_print(f"enCounter is already running on port {PORT}; opening the app.")
+            open_browser()
+            raise SystemExit(0)
+        show_startup_error(f"{server_conflict_message(probe_current_server())}\n\n{exc}")
         raise SystemExit(1)

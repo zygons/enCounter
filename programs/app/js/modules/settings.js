@@ -106,6 +106,8 @@ ENC.settingsUI = {
         document.getElementById("externalBackupEnabled").addEventListener("change", async (event) => {
             this.settings.externalBackup = event.target.checked;
             await this.save();
+            ENC.backup.externalEnabled = this.settings.externalBackup;
+            ENC.backup.renderExternalHealth();
         });
     }
 };

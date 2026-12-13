@@ -436,6 +436,25 @@ ENC.db = {
     }
   },
 
+  // Missing legacy fields and blank optional numbers are supported; do not
+  // silently convert arrays, booleans or arbitrary strings into numeric data.
+  validateBackupNumbers(record, fields, location) {
+    for (const field of fields) {
+      const value = record[field];
+      if (value === undefined || value === null || value === "") continue;
+      const valid = typeof value === "number" && Number.isFinite(value) ||
+        typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim()) && Number.isFinite(Number(value));
+      if (!valid) throw new Error(`Invalid numeric field: ${location}.${field}.`);
+    }
+  },
+
+  validateBackupObject(record, field, location, validator) {
+    if (record[field] === undefined) return;
+    const value = record[field];
+    if (!this.isBackupRecord(value)) throw new Error(`Invalid object: ${location}.${field}.`);
+    validator?.(value, `${location}.${field}`);
+  },
+
   validateLibraryRecord(record, location) {
     if (typeof record.name !== "string" || !record.name.trim()) {
       throw new Error(`Missing or invalid name: ${location}.`);
@@ -443,18 +462,53 @@ ENC.db = {
     if (record.type !== undefined && !ENC.LIBRARY_TYPES.has(record.type)) {
       throw new Error(`Invalid character type: ${location}.`);
     }
-    for (const field of ["abilities", "resources"]) {
-      if (record[field] !== undefined &&
-          (!Array.isArray(record[field]) || !record[field].every(item => this.isBackupRecord(item)))) {
-        throw new Error(`Invalid ${field}: ${location}.`);
-      }
+    for (const [field, numbers] of [["abilities", ["usesMax", "usesRemaining"]], ["resources", ["current", "max"]]]) {
+      if (record[field] === undefined) continue;
+      const seen = new Set();
+      this.validateBackupRecords(record[field], `${location}.${field}`, null, (item, where) => {
+        if (item.id !== undefined) {
+          if (typeof item.id !== "string" || !item.id.trim() || seen.has(item.id)) throw new Error(`Invalid or duplicate id: ${where}.`);
+          seen.add(item.id);
+        }
+        if (item.name !== undefined && (typeof item.name !== "string" || !item.name.trim())) throw new Error(`Invalid name: ${where}.`);
+        if (item.description !== undefined && typeof item.description !== "string") throw new Error(`Invalid description: ${where}.`);
+        this.validateBackupNumbers(item, numbers, where);
+      });
     }
-    if (record.tags !== undefined && !Array.isArray(record.tags)) {
+    if (record.tags !== undefined && (!Array.isArray(record.tags) || !record.tags.every(tag => typeof tag === "string"))) {
       throw new Error(`Invalid tags: ${location}.`);
     }
-    if (record.stats !== undefined && !this.isBackupRecord(record.stats)) {
-      throw new Error(`Invalid stats: ${location}.`);
+    this.validateBackupObject(record, "stats", location, (stats, where) => {
+      for (const value of Object.values(stats)) {
+        if (value !== null && typeof value !== "string" && !(typeof value === "number" && Number.isFinite(value))) throw new Error(`Invalid statistic: ${where}.`);
+      }
+    });
+    this.validateBackupNumbers(record, ["maxHp", "hp", "initiative", "createdOrder", "dnd5eExhaustion"], location);
+    if (record.dnd5eConditions !== undefined && (!Array.isArray(record.dnd5eConditions) || !record.dnd5eConditions.every(item => typeof item === "string"))) throw new Error(`Invalid conditions: ${location}.`);
+    this.validateBackupObject(record, "dnd5eDeathSaves", location, (value, where) => this.validateBackupNumbers(value, ["successes", "failures"], where));
+  },
+
+  validateBackupSoundscape(record, location) {
+    this.validateBackupNumbers(record, ["masterVolume", "fadeMs"], location);
+    const track = (value, where) => {
+      this.validateBackupNumbers(value, ["volume", "combatVolume"], where);
+      for (const field of ["asset", "name"]) {
+        if (value[field] !== undefined && value[field] !== null && typeof value[field] !== "string") throw new Error(`Invalid audio ${field}: ${where}.`);
+      }
+    };
+    for (const field of ["scene", "combat"]) {
+      this.validateBackupObject(record, field, location, (value, where) => {
+        this.validateBackupObject(value, "music", where, track);
+        if (value.ambience !== undefined) this.validateBackupRecords(value.ambience, `${where}.ambience`, null, track);
+      });
     }
+    if (record.cues !== undefined) this.validateBackupRecords(record.cues, `${location}.cues`, null, track);
+    this.validateBackupObject(record, "eventTriggers", location, (events, where) => {
+      for (const [key, value] of Object.entries(events)) {
+        if (!this.isBackupRecord(value)) throw new Error(`Invalid event sound: ${where}.${key}.`);
+        track(value, `${where}.${key}`);
+      }
+    });
   },
 
   validateLibraryRecords(entries) {
@@ -471,6 +525,15 @@ ENC.db = {
     }
     this.validateBackupRecords(record.combatants, `${location}.combatants`, "id", (combatant, where) =>
       this.validateLibraryRecord(combatant, where));
+    this.validateBackupNumbers(record, ["round"], location);
+    this.validateBackupObject(record, "soundscape", location, (value, where) => this.validateBackupSoundscape(value, where));
+    this.validateBackupObject(record, "presentation", location, (value, where) => {
+      this.validateBackupObject(value, "soundscape", where, (audio, path) => this.validateBackupSoundscape(audio, path));
+    });
+    for (const field of ["timer", "timerConfig", "timerCheckpoint"]) {
+      if (record[field] === null) continue;
+      this.validateBackupObject(record, field, location, (value, where) => this.validateBackupNumbers(value, ["durationMs", "remainingMs", "endAt"], where));
+    }
   },
 
   validateBackupPayload(payload) {

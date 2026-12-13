@@ -6,10 +6,11 @@ const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const appVersion = read('docs/VERSION.txt').match(/^Version:\s*(\S+)/m)[1];
 const primary = ['library','encounters','settings','meta'];
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function harness({throwAt} = {}) {
-  const ENC = {APP_NAME:'enCounter',APP_VERSION:'0.3.0-alpha.1',DB_VERSION:3};
+  const ENC = {APP_NAME:'enCounter',APP_VERSION:appVersion,DB_VERSION:3};
   const ctx = vm.createContext({ENC, console:{warn(){}}});
   for (const file of ['core/db.js','modules/backup.js']) {
     vm.runInContext(read('programs/app/js/' + file),ctx);
@@ -38,7 +39,7 @@ for(const include of [false,true]) {
     assert.equal(h.opens(),1); assert.deepEqual(h.calls,[[names,'readonly']]); assert.deepEqual(h.scheduled,names);
     h.succeed(); await tick(); assert.equal(settled,false,'must await transaction completion');
     h.tx.oncomplete(); const payload=await action;
-    assert.equal(payload.app,'enCounter'); assert.equal(payload.appVersion,'0.3.0-alpha.1');
+    assert.equal(payload.app,'enCounter'); assert.equal(payload.appVersion,appVersion);
     assert.equal(payload.schemaVersion,3); assert.equal(payload.exportType,'full'); assert.ok(Number.isFinite(Date.parse(payload.exportedAt)));
     assert.equal(Object.hasOwn(payload,'snapshots'),include);
     for(const name of names) assert.equal(payload[name][0].marker,name);
