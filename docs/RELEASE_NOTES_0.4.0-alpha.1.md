@@ -1,9 +1,9 @@
 # enCounter 0.4.0-alpha.1 — Alpha 4 Release Notes
 
-**Status:** Release candidate — production licensing and final package verification pending; not yet published
+**Status:** Release candidate — documentation updated; final package and licensing review pending; not yet published
 **Release date:** TBD
-**License:** MIT
-**Target platforms:** Windows portable and Linux portable (architecture-specific)
+**License:** MIT for enCounter source; bundled runtime components have separate terms
+**Target platforms:** Windows x64 portable; Linux x86-64 portable (experimental, community-supported)
 **Scope:** Changes since `0.3.0-alpha.1`
 
 ## Soundscape, Visual Experience & Reliability Update
@@ -52,12 +52,12 @@ IndexedDB and backup schema remain version 3. Do not clear browser site data as 
 
 ## Verification and known limitations
 
-- Automated test suite: 305 JavaScript tests and 133 Python tests (438 total), all passed in the Linux source-test environment for the licensing update. The earlier baseline contained 390 tests. The Windows/Linux regression matrix and both portable build jobs succeeded on GitHub Actions at candidate commit `8a7a4c4`. Individual CI pass/skip totals were not independently inspected.
-- Local Windows portable build, SHA-256 verification and interactive acceptance testing passed, as reported by the maintainer. Native Linux portable packaging and executable smoke testing passed in CI. Full interactive Linux desktop and audio testing has not been performed.
+- Automated test suite: 305 JavaScript tests and 133 Python tests (438 total), all passed independently against the source archive for candidate commit `3bb6738` in Linux. Latest CI job logs and individual pass/skip counts were not independently inspected.
+- Production Windows portable build, SHA-256 verification and all 14 interactive acceptance checks passed on the development PC and independent Windows 11 PC, as reported by the maintainer. The CI Linux x86-64 artifact passed independent archive, checksum and executable server startup checks. Full interactive Linux desktop, audio and display synchronization testing has not been performed; community testing is encouraged.
 - Seven historical schema-3 backups from an August 2026 development build (`3.0.0`) passed the JavaScript import/normalization harness and Python disk-backup validator. This does not establish compatibility with every historical Alpha release or replace a live IndexedDB restore check.
-- The updated 35-page User Guide includes refreshed screenshots and demonstration illustrations, compressed to approximately 7.7 MiB. Both packaged copies match the source PDF. The maintainer confirmed that the demonstration artwork was original or ChatGPT-generated; third-party rights still must be respected.
+- The updated User Guide retains the illustrative Alpha 4 screenshots and adds production Windows agreement, Linux support, privacy and troubleshooting instructions. Both prior candidate packaged copies matched the source PDF; regenerate and verify both copies of the revised guide. The maintainer confirmed that the demonstration artwork was original or ChatGPT-generated; third-party rights still must be respected.
 - Both candidate portable archives passed independent checksum, runtime-inventory and source-content checks. Inclusion of license notices is not a legal redistribution grant; the final Windows runtime terms, distribution channels and release authorization remain release gates.
-- The maintainer reported that the private Windows acceptance candidate ran on a separate Windows 11 PC without separately installed Python, Visual Studio or VC redistributables. The final production package must still be tested.
+- The maintainer reported that the private and production Windows candidates ran successfully on an independent Windows 11 PC without separately installed development/runtime tools. After the documentation update, regenerate and verify the final packages; repeat production acceptance and startup checks. Public Windows binary distribution remains on hold.
 - Windows symbolic-link testing may skip if the required privilege is unavailable.
 - Exclusive DM Console protection applies within the same browser profile and origin, not across different browsers/profiles/addresses. A current browser with Web Locks support is required.
 - The server remains local-only at `127.0.0.1`; the Player Display is intended for a second screen on the same machine, not remote network clients.

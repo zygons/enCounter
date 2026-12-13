@@ -20,7 +20,7 @@ CPython is frozen and packaged with PyInstaller; enCounter does not intentionall
 
 The Windows build now requires a stable Visual Studio 2022 or 2026 installation with desktop x64 C++ redistributables. The native collector invokes `programs/select_windows_redist.ps1` with a process-scoped RemoteSigned execution policy (no permanent policy changes). It selects a release `vcruntime140.dll` under the installation's desktop x64 `VC/Redist/MSVC` tree, validates its Microsoft Authenticode signature, PE architecture, file version and SHA-256, and rejects an older runtime than PyInstaller collected. The selected unmodified DLL replaces the collected copy after freezing; its source and packaged hashes must match. The inventory records the Visual Studio version, relative REDIST path, signer and binary hash, without an absolute path. Windows 10 and 11 provide the UCRT and API-set forwarders; these copies are removed from the package. Unknown or additional VC runtime DLLs require explicit review rather than automatic inclusion. The official Windows build runs on the licensed maintainer PC; hosted Windows packaging is disabled. This evidence does not itself establish redistribution authorization.
 
-The GitHub workflow runs source tests on Windows and Linux and builds Linux packages only. It does not build or upload Windows binaries or create public releases. Official Windows builds require a reviewed agreement pin and local REDIST provenance. A successful build does not authorize publication. Test on a clean x64 Windows environment without Visual Studio or a separately installed VC runtime, as well as the development PC; verify all features and shutdown. The user guide and release page must describe the actual final requirements.
+The GitHub workflow runs source tests on Windows and Linux, builds Linux packages only, and uploads downloadable Linux development artifacts. Community Linux testing is permitted. It does not build or upload Windows binaries or create GitHub Releases. Official Windows builds require a reviewed agreement pin and local REDIST provenance. A successful build does not authorize publication. Test on a clean x64 Windows environment without Visual Studio or a separately installed VC runtime, as well as the development PC; verify all features and shutdown. The user guide and release page must describe the actual final requirements.
 
 ## Before publication
 
@@ -47,10 +47,11 @@ The pin records the selected text, not a certification of legal compliance.
 Public Windows artifact publication remains subject to the separate distribution
 review; this change does not authorize publication.
 
-After legal and distribution-process review, a separate reviewed release change
-must include the exact approved UTF-8 text as
-`programs/Windows-Runtime-Agreement.txt` and pin its version and byte SHA-256 in
-`programs/windows_runtime_acceptance.py`. The Windows collector then includes the
+The production candidate at `3bb6738` includes the selected UTF-8 agreement in
+`programs/Windows-Runtime-Agreement.txt` and pins version 1 and its byte SHA-256 in
+`programs/windows_runtime_acceptance.py`. Any text changes require a separately
+reviewed change to the file and pin. Legal and distribution-process review
+remains outstanding. The Windows collector then includes the
 text under `licenses/`, records it in the inventory, and validates its hash.
 Linux packages must not include it. No command-line or environment switch grants
 production acceptance. A pinned agreement alone does not authorize publication;
@@ -69,4 +70,4 @@ an appropriate reviewed automation procedure is established.
 
 ### Production release procedure (publication hold)
 
-The previous local private candidate has been retired from the source checkout. Keep its tested ZIP privately as historical evidence. The production agreement must be expressly reviewed and pinned before the Windows release build runs. The production builder rejects hosted GitHub Actions and private candidate activation. No automated release publishing job is configured. After the applicable distribution terms, channels, indemnification decision and actual package contents are reviewed, build from the exact committed release revision locally and test the final Windows ZIP on the development PC and the independent Windows 11 PC. Do not reuse or fabricate a production acceptance record for testing. Run the Linux workflow for the same source revision; manually publish only after approval and final verification.
+The previous local private candidate has been retired from the source checkout. Keep its tested ZIP privately as historical evidence. Production agreement version 1 is pinned and the maintainer reported 14/14 acceptance checks on the development PC and an independent Windows 11 PC. Both candidate portable packages passed independent checksum, runtime-inventory and source-content review. Full interactive Linux desktop testing remains pending. The pinned text does not constitute legal approval; public Windows binary distribution remains on hold. The production builder rejects hosted GitHub Actions and private candidate activation. No automated release publishing job is configured. After the applicable distribution terms, channels, indemnification decision and actual package contents are reviewed, build from the exact committed release revision locally and test the final Windows ZIP on the development PC and the independent Windows 11 PC. Do not reuse or fabricate a production acceptance record for testing. Run the Linux workflow for the same source revision; manually publish only after approval and final verification.

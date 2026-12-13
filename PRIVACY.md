@@ -10,7 +10,7 @@ Browser application data is stored in IndexedDB. Disk backups, exports, imports,
 
 ## Windows runtime agreement
 
-The standalone Windows release requires affirmative acceptance of its applicable runtime agreement before starting the server. The intended production acceptance record is stored per Windows user under `%LOCALAPPDATA%\enCounter\license-runtime\acceptance.json` and contains the agreement version, SHA-256, schema, purpose and acceptance flag. It contains no name or email address and enCounter does not transmit it. Changes to the terms require renewed acceptance. The source and Linux versions do not use this Windows runtime record.
+The standalone Windows release requires affirmative acceptance of its applicable runtime agreement before starting the server. The production acceptance record is stored per Windows user under `%LOCALAPPDATA%\enCounter\license-runtime\acceptance.json` and contains the agreement version, SHA-256, schema, purpose and acceptance flag. It contains no name or email address and enCounter does not transmit it. Changes to the terms require renewed acceptance. The source and Linux versions do not use this Windows runtime record.
 
 ## Network behavior
 

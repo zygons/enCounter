@@ -66,7 +66,7 @@
 - External backup health and ordering, safer atomic disk writes, and asset/Compendium concurrency protection.
 - Exclusive DM Console control within the same browser profile and origin, hardened local server requests and version-aware launcher startup.
 
-The database and backup schema remain version 3. See the [Alpha 4 release notes](docs/RELEASE_NOTES_0.4.0-alpha.1.md) for details. Windows portable acceptance testing and automated Windows/Linux builds have passed on the Alpha 4 release candidate. Both portable archives at candidate commit `8a7a4c4` passed independent checksum, content and runtime-notice inventory verification. Final redistribution permissions, artwork review and publication are still pending.
+The database and backup schema remain version 3. See the [Alpha 4 release notes](docs/RELEASE_NOTES_0.4.0-alpha.1.md) for details. At candidate commit `3bb6738`, all 438 automated source tests passed in Linux, the maintainer reported 14/14 production Windows acceptance checks on two Windows PCs, and both Windows and Linux portable archives passed independent checksum, content and runtime-inventory review. The Linux executable passed server smoke testing; full interactive Linux desktop testing remains pending. Linux development artifacts may be shared; official Alpha 4 publication and public Windows binary distribution remain on hold pending final package and applicable licensing review.
 
 ## What's new in 0.3.0-alpha.1
 
@@ -142,9 +142,9 @@ See [`AI_ASSISTANCE.md`](AI_ASSISTANCE.md) for the full disclosure.
 
 ### Windows portable
 
-1. Download the Windows portable ZIP from the matching GitHub Release.
+1. Once the Windows package is authorized and published, download the portable ZIP and its checksum from the matching official GitHub Release. Alpha 4 Windows binaries are not yet authorized for public distribution.
 2. Extract the complete ZIP to a normal writable folder such as Documents or Desktop. Do not run enCounter directly from inside the ZIP or from a protected system folder such as `Program Files`.
-3. Double-click `enCounter.exe`. For the Alpha 4 standalone Windows release, review the bundled runtime agreement and select **Accept and Launch** on first use (or after an agreement change). Declining exits without starting the server.
+3. Double-click `enCounter.exe`. For the Alpha 4 standalone Windows release, review the bundled runtime agreement, select the agreement checkbox, and select **Accept and Launch** on first use (or after an agreement change). Declining or closing the agreement exits without starting the server. Acceptance is stored locally per Windows user; see [PRIVACY.md](PRIVACY.md).
 4. enCounter opens in your default browser.
 5. Use **Open Display** to open the player-facing window on a second monitor or TV.
 6. Use **Show Scene** or **Show Combat** for the appropriate presentation, and **Send to Standby** when you need to make private changes.
@@ -156,7 +156,7 @@ The Alpha Windows executable is currently unsigned. Windows SmartScreen may ther
 
 ### Linux portable
 
-1. Download the Linux `tar.gz` from the matching GitHub Release.
+1. Download the Linux `tar.gz` and checksum from the matching GitHub Release when available, or an available GitHub Actions development artifact. Verify the checksum before extraction.
 2. Extract it to a normal writable user folder.
 3. Run `./enCounter` from the extracted folder, or double-click it if your desktop environment permits executable files.
 4. enCounter opens in your default browser.
@@ -166,7 +166,7 @@ The Alpha Windows executable is currently unsigned. Windows SmartScreen may ther
 
 Python is **not** required on the target computer when using the packaged Linux build.
 
-The official Linux portable package is built on **Ubuntu 22.04 x86_64** to provide a stable, conservative glibc baseline. It is intended for current mainstream x86_64 Linux distributions with the same or a newer compatible glibc. Very old distributions may require building enCounter locally on that distribution or on an equivalently old compatible build system.
+The experimental, community-supported Linux portable package is built on **Ubuntu 22.04 x86_64** (glibc 2.35 baseline). Packaging and server startup have passed; full interactive desktop, audio and display synchronization testing remain pending. Community testing and contributions are welcome. It is intended for current mainstream x86_64 Linux distributions with the same or a newer compatible glibc. Very old distributions may require building enCounter locally on that distribution or on an equivalently old compatible build system.
 
 If Linux reports that the file is not executable, run:
 
@@ -264,7 +264,7 @@ node --test tests/*.test.js
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-The earlier Alpha 4 candidate at `8a7a4c4` contained 305 JavaScript and 85 Python regression tests (390 total). The current licensing implementation has 305 JavaScript and 133 Python regression tests (438 total), verified in a Linux source-test environment; the final native builds still require verification. GitHub Actions runs both suites on Windows and Linux, verifies all 20 theme artwork files, audits the Linux archive and smoke-tests its executable. The official Windows package is built, audited and interactively tested locally. On Windows, the symbolic-link test may skip when the required privilege is unavailable. The separate browser checks in `tests/check_*_browser.py` use temporary databases and must be run interactively; verify the displayed pass counts and cleanup message. See [CONTRIBUTING.md](CONTRIBUTING.md) for verification guidance.
+At candidate commit `3bb6738`, 305 JavaScript and 133 Python regression tests (438 total) passed in an independent Linux source-test environment. The maintainer reported 14/14 production Windows acceptance checks on the development PC and an independent Windows 11 PC; the CI-built Linux package passed independent server startup and archive checks. The revised documentation must be included in regenerated packages and final verification must be repeated. GitHub Actions runs both suites on Windows and Linux, verifies all 20 theme artwork files, audits the Linux archive and smoke-tests its executable. The official Windows package is built, audited and interactively tested locally. On Windows, the symbolic-link test may skip when the required privilege is unavailable. The separate browser checks in `tests/check_*_browser.py` use temporary databases and must be run interactively; verify the displayed pass counts and cleanup message. See [CONTRIBUTING.md](CONTRIBUTING.md) for verification guidance.
 
 ## Data and privacy
 
@@ -281,7 +281,7 @@ See [`PRIVACY.md`](PRIVACY.md).
 
 ## Repository contents
 
-The GitHub repository contains source code and build files. Compiled Windows and Linux packages belong in **GitHub Releases**, not in the source tree. Generated `build/`, `dist/`, and `release/` folders are ignored by Git.
+The GitHub repository contains source code and build files. Official compiled packages belong in **GitHub Releases**, not in the source tree. Linux development artifacts may also be downloaded from GitHub Actions. Do not upload Windows binaries during the distribution hold. Generated `build/`, `dist/`, and `release/` folders are ignored by Git.
 
 ## License
 
